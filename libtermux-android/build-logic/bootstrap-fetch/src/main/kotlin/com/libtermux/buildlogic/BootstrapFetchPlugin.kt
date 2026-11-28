@@ -199,7 +199,7 @@ abstract class FetchBootstrapBinariesTask : DefaultTask() {
     @get:Input abstract val abi: Property<String>
     @get:Input abstract val termuxArch: Property<String>
     @get:Input abstract val bootstrapTag: Property<String>
-    @get:InputFile abstract val checksumsFile: RegularFileProperty
+    @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.NONE) @get:InputFile abstract val checksumsFile: RegularFileProperty
     @get:Input abstract val binaries: org.gradle.api.provider.SetProperty<String>
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
@@ -421,7 +421,7 @@ abstract class FetchProotBinaryTask : DefaultTask() {
     @get:Input abstract val abi: Property<String>
     /** Termux arch name for the .deb filename, e.g. "aarch64" — same values as [BootstrapFetchExtension.termuxArch]. */
     @get:Input abstract val prootArch: Property<String>
-    @get:InputFile abstract val checksumsFile: RegularFileProperty
+    @get:org.gradle.api.tasks.PathSensitive(org.gradle.api.tasks.PathSensitivity.NONE) @get:InputFile abstract val checksumsFile: RegularFileProperty
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
     /**
