@@ -16,7 +16,6 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven { url = uri("https://jitpack.io") }
     }
 }
 
@@ -41,9 +40,6 @@ include(":shizuku")
 // API 29+; see core/bootstrap/BootstrapProvider.kt). Consumers add only
 // the ABI(s) their app targets, keeping :core itself lightweight.
 include(":bootstrap-arm64")
-include(":bootstrap-arm")
-include(":bootstrap-x86_64")
-include(":bootstrap-x86")
 
 // Demo application
 include(":sample")

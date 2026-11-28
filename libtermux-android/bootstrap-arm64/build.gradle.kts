@@ -26,7 +26,7 @@ plugins {
 bootstrapFetch {
     abi.set("arm64-v8a")
     termuxArch.set("aarch64")
-    bootstrapTag.set("bootstrap-2026.05.24-r1+apt.android-7")
+    bootstrapTag.set("bootstrap-2026.11.28-r1+apt.android-7")
     // busybox and proot are NOT in the Termux bootstrap archive — verified
     // directly against a real bootstrap-aarch64.zip. Do not add them here.
     binaries.set(setOf("bash", "apt", "dpkg", "tar"))

@@ -27,11 +27,5 @@ project(':terminal-view').projectDir = file('libtermux-android/terminal-view')
 include ':bootstrap-arm64'
 project(':bootstrap-arm64').projectDir = file('libtermux-android/bootstrap-arm64')
 
-include ':bootstrap-arm'
-project(':bootstrap-arm').projectDir = file('libtermux-android/bootstrap-arm')
 
-include ':bootstrap-x86_64'
-project(':bootstrap-x86_64').projectDir = file('libtermux-android/bootstrap-x86_64')
 
-include ':bootstrap-x86'
-project(':bootstrap-x86').projectDir = file('libtermux-android/bootstrap-x86')

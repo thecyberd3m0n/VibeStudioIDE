@@ -9,6 +9,8 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.OutputDirectory
@@ -79,6 +81,7 @@ class BootstrapFetchPlugin : Plugin<Project> {
             binaries.set(ext.binaries)
             outputDir.set(project.layout.projectDirectory.dir("src/main/jniLibs"))
             gradleUserHomeDir.set(project.gradle.gradleUserHomeDir)
+            checksumsFile.set(project.layout.projectDirectory.file("../bootstrap-checksums.properties"))
         }
 
         project.tasks.register<FetchProotBinaryTask>("fetchProotBinary") {
@@ -94,6 +97,7 @@ class BootstrapFetchPlugin : Plugin<Project> {
             prootArch.set(ext.prootArch)
             outputDir.set(project.layout.projectDirectory.dir("src/main/jniLibs"))
             gradleUserHomeDir.set(project.gradle.gradleUserHomeDir)
+            checksumsFile.set(project.layout.projectDirectory.file("../bootstrap-checksums.properties"))
             onlyIf { ext.includeProot.getOrElse(false) }
         }
 
@@ -195,6 +199,7 @@ abstract class FetchBootstrapBinariesTask : DefaultTask() {
     @get:Input abstract val abi: Property<String>
     @get:Input abstract val termuxArch: Property<String>
     @get:Input abstract val bootstrapTag: Property<String>
+    @get:InputFile abstract val checksumsFile: RegularFileProperty
     @get:Input abstract val binaries: org.gradle.api.provider.SetProperty<String>
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
@@ -224,15 +229,14 @@ abstract class FetchBootstrapBinariesTask : DefaultTask() {
         cacheDir.mkdirs()
         val cachedZip = File(cacheDir, "bootstrap-$arch-$tag.zip")
 
+        val pin = PinnedArtifact.load(checksumsFile.get().asFile, "bootstrap", arch)
         if (!cachedZip.exists()) {
-            val encodedTag = tag.replace("+", "%2B")
-            val url = "https://github.com/termux/termux-packages/releases/download/" +
-                "$encodedTag/bootstrap-$arch.zip"
-            logger.lifecycle("Downloading Termux bootstrap for $arch: $url")
-            downloadTo(url, cachedZip)
+            logger.lifecycle("Downloading bootstrap for $arch: ${pin.url}")
+            downloadTo(pin.url, cachedZip)
         } else {
             logger.lifecycle("Using cached bootstrap zip: ${cachedZip.absolutePath}")
         }
+        pin.verify(cachedZip)
 
         // Extract into a scratch dir first — we need SYMLINKS.txt processed
         // before we know which real files each wanted binary resolves to.
@@ -417,6 +421,7 @@ abstract class FetchProotBinaryTask : DefaultTask() {
     @get:Input abstract val abi: Property<String>
     /** Termux arch name for the .deb filename, e.g. "aarch64" — same values as [BootstrapFetchExtension.termuxArch]. */
     @get:Input abstract val prootArch: Property<String>
+    @get:InputFile abstract val checksumsFile: RegularFileProperty
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
     /**
@@ -472,26 +477,15 @@ abstract class FetchProotBinaryTask : DefaultTask() {
      * `proot_5.1.107-65_aarch64.deb`), then download it.
      */
     private fun resolveAndDownloadDeb(arch: String, cacheDir: File): File {
-        val poolUrl = "https://packages.termux.dev/apt/termux-main/pool/main/p/proot/"
-        val listing = fetchText(poolUrl)
-
-        // Directory listing HTML contains href="proot_<version>_<arch>.deb" entries.
-        val pattern = Regex("""href="(proot_[^"]*_$arch\.deb)"""")
-        val match = pattern.find(listing)
-            ?: error(
-                "Could not find a proot_..._$arch.deb entry in the Termux package pool " +
-                "listing at $poolUrl — the repository layout may have changed."
-            )
-        val filename = match.groupValues[1]
-        val cached = File(cacheDir, filename)
-
+        val pin = PinnedArtifact.load(checksumsFile.get().asFile, "proot", arch)
+        val cached = File(cacheDir, pin.url.substringAfterLast('/'))
         if (!cached.exists()) {
-            val debUrl = poolUrl + filename
-            logger.lifecycle("Downloading official Termux proot package: $debUrl")
-            downloadTo(debUrl, cached)
+            logger.lifecycle("Downloading Termux proot package: ${pin.url}")
+            downloadTo(pin.url, cached)
         } else {
             logger.lifecycle("Using cached proot .deb: ${cached.absolutePath}")
         }
+        pin.verify(cached)
         return cached
     }
 
@@ -514,16 +508,6 @@ abstract class FetchProotBinaryTask : DefaultTask() {
         }
     }
 
-    private fun fetchText(urlStr: String): String {
-        val conn = URL(urlStr).openConnection() as HttpURLConnection
-        conn.setRequestProperty("User-Agent", "LibTermux-Android-BuildLogic/1.0")
-        conn.instanceFollowRedirects = true
-        conn.connect()
-        check(conn.responseCode in 200..299) {
-            "Failed to list Termux package pool: HTTP ${conn.responseCode} from $urlStr"
-        }
-        return conn.inputStream.bufferedReader().use { it.readText() }
-    }
 
     private fun downloadTo(urlStr: String, dest: File) {
         val conn = URL(urlStr).openConnection() as HttpURLConnection
@@ -535,5 +519,33 @@ abstract class FetchProotBinaryTask : DefaultTask() {
         }
         dest.parentFile.mkdirs()
         conn.inputStream.use { input -> dest.outputStream().use { out -> input.copyTo(out) } }
+    }
+}
+
+
+/** URL + SHA-256 of a pinned artifact from bootstrap-checksums.properties. */
+internal class PinnedArtifact(val url: String, private val sha256: String) {
+    fun verify(file: File) {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { ins ->
+            val buf = ByteArray(65536)
+            while (true) { val n = ins.read(buf); if (n < 0) break; md.update(buf, 0, n) }
+        }
+        val actual = md.digest().joinToString("") { "%02x".format(it) }
+        check(actual.equals(sha256, ignoreCase = true)) {
+            "SHA-256 mismatch for ${file.name}: expected $sha256, got $actual (delete the cached file if it is stale)."
+        }
+    }
+
+    companion object {
+        fun load(propsFile: File, kind: String, arch: String): PinnedArtifact {
+            val p = java.util.Properties().apply { propsFile.inputStream().use { load(it) } }
+            val url = p.getProperty("$kind.$arch.url")
+            val sha = p.getProperty("$kind.$arch.sha256")
+            check(url != null && sha != null) {
+                "No pinned $kind artifact for '$arch' in ${propsFile.name} (only published architectures are supported)."
+            }
+            return PinnedArtifact(url, sha)
+        }
     }
 }

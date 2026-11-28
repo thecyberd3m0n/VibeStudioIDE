@@ -193,6 +193,7 @@ if [ -d bin/res_extracted ]; then
 fi
 
 echo "=== Adding DEX files to APK ==="
+./fetch_bootstrap.sh
 # Add native libraries (e.g. libtermux.so) into lib/ in the APK
 if [ -d "app/src/main/jniLibs" ]; then
     echo "=== Adding native libraries to APK ==="

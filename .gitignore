@@ -48,3 +48,6 @@ compiled_test_res/
 
 # Logs
 *.log
+
+# Native libs are built from src/main/cpp
+app/src/main/jniLibs/

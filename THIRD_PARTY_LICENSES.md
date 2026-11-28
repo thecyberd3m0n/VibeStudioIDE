@@ -16,7 +16,17 @@ Licenses below are from memory/upstream headers, NOT yet verified automatically.
 | git-icon.svg, refresh_icon.svg, undo.svg | origin unknown | verify |
 
 ## Libraries (Maven, see pom.xml / app/build.gradle)
-androidx.*, kotlin, kotlinx, okhttp/okio, gson, jackson, snakeyaml, reactor, MCP SDK, rosemoe editor, markwon, commonmark, joni/jcodings, slf4j - expected Apache-2.0 / MIT / BSD (all GPL-3.0 compatible). Verify with a license report plugin.
+Verified against Maven Central POMs:
+
+| Library | License |
+|---|---|
+| io.modelcontextprotocol.sdk:mcp 2.0.0 | MIT |
+| io.github.rosemoe:editor, language-textmate 0.24.6 | LGPL-2.1 (dynamic use as a library; compatible with GPL-3.0 via LGPL-2.1 section 3) |
+| io.noties.markwon:* 4.6.2 | Apache-2.0 |
+| org.yaml:snakeyaml 1.33 | Apache-2.0 |
+
+Other transitive dependencies (androidx.*, kotlin, kotlinx, okhttp/okio, gson, jackson, reactor, commonmark, joni/jcodings, slf4j): Apache-2.0 / MIT / BSD, GPL-3.0 compatible (not individually re-verified).
+The JitPack repository is declared in build.gradle but no dependency is currently resolved from it (candidate for removal).
 
 ## Runtime bootstrap (downloaded, not in the APK sources)
 Packages from the vibestudio-packages fork of termux-packages; individual package licenses (GPL, etc.) apply, sources available in the fork.
