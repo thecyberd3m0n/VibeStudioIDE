@@ -110,9 +110,19 @@ public class BrowserMcpServer implements McpServer {
                 .build());
 
         // Tool 8: browser_screenshot
-        mTools.add(McpTool.builder("browser_screenshot", "Capture a screenshot of a WebView session rendering.")
+        mTools.add(McpTool.builder("browser_screenshot", "Capture a screenshot of a WebView session rendering. Without width/height it captures the visible WebView as-is. With width and height it emulates that viewport via CDP (full-resolution image saved to file_path, a downscaled preview is returned inline); the emulation is cleared afterwards.")
                 .addProperty("session_id", PropertyType.INTEGER, "Optional target browser session ID (integer, e.g. 1).", false)
+                .addProperty("width", PropertyType.INTEGER, "Optional viewport width in CSS px (100-8000). Requires height.", false)
+                .addProperty("height", PropertyType.INTEGER, "Optional viewport height in CSS px (100-8000). Requires width.", false)
+                .addProperty("device_scale_factor", PropertyType.STRING, "Optional pixel ratio, e.g. '1', '2' (0.25-4, default 1). Output pixels = size x factor.", false)
+                .addProperty("full_page", PropertyType.BOOLEAN, "Capture the whole page height at the given width (default false).", false)
+                .addProperty("format", PropertyType.STRING, "'png' (default) or 'jpeg' for the saved file.", false)
+                .addProperty("quality", PropertyType.INTEGER, "JPEG quality 1-100 (default 90).", false)
+                .addProperty("wait_ms", PropertyType.INTEGER, "Milliseconds to wait after resizing before capture, for responsive layouts/animations (default 600, max 10000).", false)
+                .addProperty("output_path", PropertyType.STRING, "Optional file path for the full-resolution image (workspace-relative or absolute). Default: app cache dir.", false)
+                .addProperty("mobile", PropertyType.BOOLEAN, "Emulate a mobile device (touch, meta viewport). Default false.", false)
                 .build());
+
 
         // Tool 9: browser_read_logs
         mTools.add(McpTool.builder("browser_read_logs", "Read and filter browser console messages and lifecycle events.")
@@ -360,7 +370,25 @@ public class BrowserMcpServer implements McpServer {
                 return McpToolResult.success(resStr, extras);
 
             } else if ("browser_screenshot".equals(toolName)) {
-                JSONObject jsonRes = browserManager.takeScreenshot(webView, context);
+                int shotW = arguments != null ? getIntArg(arguments, "width", -1) : -1;
+                int shotH = arguments != null ? getIntArg(arguments, "height", -1) : -1;
+                JSONObject jsonRes;
+                if (shotW > 0 || shotH > 0) {
+                    if (shotW <= 0 || shotH <= 0) {
+                        return McpToolResult.error("Both 'width' and 'height' are required for a sized screenshot.");
+                    }
+                    double dsf = 1.0;
+                    try { dsf = Double.parseDouble(getStringArg(arguments, "device_scale_factor", "1")); } catch (NumberFormatException ignored) {}
+                    boolean fullPage = "true".equalsIgnoreCase(getStringArg(arguments, "full_page", "false"));
+                    boolean mobile = "true".equalsIgnoreCase(getStringArg(arguments, "mobile", "false"));
+                    jsonRes = browserManager.takeScreenshotCdp(webView, context, shotW, shotH, dsf, fullPage,
+                            getStringArg(arguments, "format", "png"),
+                            getIntArg(arguments, "quality", 90),
+                            getIntArg(arguments, "wait_ms", 600),
+                            getStringArg(arguments, "output_path", ""), mobile);
+                } else {
+                    jsonRes = browserManager.takeScreenshot(webView, context);
+                }
                 if (jsonRes != null) {
                     jsonRes.put("session_id", session.id);
                 }

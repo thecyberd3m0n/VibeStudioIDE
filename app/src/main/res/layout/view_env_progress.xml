@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shared look of "Installing Environment" (onboarding step 2) and the environment upgrader.
+     Inflated by com.vibestudio.app.ux.EnvProgressView (root is that LinearLayout, vertical, centered). -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <TextView
+        android:id="@+id/env_progress_emoji"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="🐧"
+        android:textSize="54sp"
+        android:layout_marginBottom="16dp" />
+
+    <TextView
+        android:id="@+id/env_progress_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Installing Environment"
+        android:textColor="#FFFFFF"
+        android:textSize="20sp"
+        android:textStyle="bold"
+        android:layout_marginBottom="8dp" />
+
+    <TextView
+        android:id="@+id/status_message"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Preparing proot Linux environment with bash..."
+        android:textColor="#3B82F6"
+        android:textSize="13sp"
+        android:gravity="center"
+        android:layout_marginBottom="16dp" />
+
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="160dp"
+        android:layout_marginBottom="12dp">
+
+        <ScrollView
+            android:id="@+id/install_log_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#2B2B2B"
+            android:padding="10dp">
+
+            <TextView
+                android:id="@+id/install_log_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#D0D0D0"
+                android:textSize="12sp"
+                android:fontFamily="monospace"
+                android:typeface="monospace"
+                android:lineSpacingExtra="2dp"
+                android:textIsSelectable="true" />
+        </ScrollView>
+
+        <ImageButton
+            android:id="@+id/btn_copy_logs"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_alignParentEnd="true"
+            android:layout_alignParentRight="true"
+            android:layout_alignParentTop="true"
+            android:layout_margin="6dp"
+            android:padding="6dp"
+            android:alpha="0.5"
+            android:scaleType="fitCenter"
+            android:contentDescription="Copy logs"
+            android:src="@drawable/ic_copy_logs"
+            android:background="@android:color/transparent" />
+    </RelativeLayout>
+</merge>

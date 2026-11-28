@@ -289,11 +289,46 @@ public final class TerminalSession extends TerminalOutput {
     public void finishIfRunning() {
         if (isRunning()) {
             try {
+                killDescendants(mShellPid);
+                try { Os.kill(-mShellPid, OsConstants.SIGKILL); } catch (ErrnoException ignored) {}
                 Os.kill(mShellPid, OsConstants.SIGKILL);
             } catch (ErrnoException e) {
                 Logger.logWarn(mClient, LOG_TAG, "Failed sending SIGKILL: " + e.getMessage());
             }
         }
+    }
+
+
+    /** Kills all descendants of the given pid (found via /proc), so closing a tab also stops its running commands. */
+    private static void killDescendants(int rootPid) {
+        try {
+            java.util.Map<Integer, java.util.List<Integer>> children = new java.util.HashMap<>();
+            java.io.File[] procs = new java.io.File("/proc").listFiles();
+            if (procs == null) return;
+            for (java.io.File f : procs) {
+                String n = f.getName();
+                if (n.isEmpty() || !Character.isDigit(n.charAt(0))) continue;
+                try {
+                    String stat = new String(java.nio.file.Files.readAllBytes(new java.io.File(f, "stat").toPath()));
+                    int rp = stat.lastIndexOf(')');
+                    String[] parts = stat.substring(rp + 2).split(" ");
+                    int ppid = Integer.parseInt(parts[1]);
+                    children.computeIfAbsent(ppid, k -> new java.util.ArrayList<>()).add(Integer.parseInt(n));
+                } catch (Exception ignored) {}
+            }
+            java.util.ArrayDeque<Integer> queue = new java.util.ArrayDeque<>();
+            java.util.List<Integer> all = new java.util.ArrayList<>();
+            queue.add(rootPid);
+            while (!queue.isEmpty()) {
+                int p = queue.poll();
+                java.util.List<Integer> c = children.get(p);
+                if (c == null) continue;
+                for (int ch : c) { all.add(ch); queue.add(ch); }
+            }
+            for (int i = all.size() - 1; i >= 0; i--) {
+                try { Os.kill(all.get(i), OsConstants.SIGKILL); } catch (ErrnoException ignored) {}
+            }
+        } catch (Exception ignored) {}
     }
 
     /** Cleanup resources when the process exits. */

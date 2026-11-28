@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.os.Build;
 import android.os.Handler;
@@ -672,6 +673,203 @@ public class BrowserManager {
         } catch (InterruptedException ignored) {}
 
         return result;
+    }
+
+    /** Draws the WebView natively at the requested CSS size (no CDP). Returns encoded bytes or null. */
+    private byte[] nativeSizedCapture(final WebView webView, final int width, final int height,
+                                      final float deviceScale, final boolean jpeg, final int quality) {
+        final byte[][] out = new byte[1][];
+        final CountDownLatch latch = new CountDownLatch(1);
+        mMainHandler.post(() -> {
+            final int ol = webView.getLeft(), ot = webView.getTop(), or = webView.getRight(), ob = webView.getBottom();
+            try {
+                int pw = Math.max(1, Math.round(width * deviceScale));
+                int ph = Math.max(1, Math.round(height * deviceScale));
+                webView.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+                webView.layout(0, 0, width, height);
+                Bitmap bmp = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888);
+                Canvas c = new Canvas(bmp);
+                c.scale(deviceScale, deviceScale);
+                webView.draw(c);
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                bmp.compress(jpeg ? Bitmap.CompressFormat.JPEG : Bitmap.CompressFormat.PNG, jpeg ? quality : 100, bo);
+                bmp.recycle();
+                out[0] = bo.toByteArray();
+            } catch (Throwable ignored) {
+            } finally {
+                try { webView.layout(ol, ot, or, ob); webView.requestLayout(); } catch (Throwable ignored) {}
+                latch.countDown();
+            }
+        });
+        try { latch.await(8, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+        return out[0];
+    }
+
+
+    /**
+     * Capture a screenshot at an explicit viewport size via CDP (Emulation.setDeviceMetricsOverride +
+     * Page.captureScreenshot). The full-resolution image is written to a file (outputPath, or the app
+     * cache dir); the returned base64 is only a downscaled preview that fits the ~64KB tool budget.
+     * The device-metrics override is always cleared afterwards.
+     */
+    public JSONObject takeScreenshotCdp(final WebView webView, final Context context, int width, int height,
+                                        double deviceScale, boolean fullPage, String format, int quality,
+                                        int waitMs, String outputPath, boolean mobile) {
+        final JSONObject result = new JSONObject();
+        try {
+            if (webView == null) {
+                result.put("status", "error");
+                result.put("message", "WebView not initialized.");
+                return result;
+            }
+            if (width < 100 || width > 8000 || height < 100 || height > 8000) {
+                result.put("status", "error");
+                result.put("message", "width/height must be between 100 and 8000.");
+                return result;
+            }
+            if (deviceScale < 0.25) deviceScale = 0.25;
+            if (deviceScale > 4) deviceScale = 4;
+            boolean jpeg = "jpeg".equalsIgnoreCase(format) || "jpg".equalsIgnoreCase(format);
+            if (quality < 1 || quality > 100) quality = 90;
+            if (waitMs < 0) waitMs = 0;
+            if (waitMs > 10000) waitMs = 10000;
+
+            JSONObject m = new JSONObject();
+            m.put("width", width);
+            m.put("height", height);
+            m.put("deviceScaleFactor", deviceScale);
+            m.put("mobile", mobile);
+            m.put("screenWidth", width);
+            m.put("screenHeight", height);
+            String setRes = CdpLocalClient.executeCdp(webView, "Emulation.setDeviceMetricsOverride", m);
+            if (setRes == null || !setRes.trim().startsWith("{") || parseCdp(setRes, "Emulation.setDeviceMetricsOverride").has("error")) {
+                result.put("status", "error");
+                result.put("message", "Emulation.setDeviceMetricsOverride failed: " + setRes);
+                return result;
+            }
+
+            try {
+                if (waitMs > 0) {
+                    try { Thread.sleep(waitMs); } catch (InterruptedException ignored) {}
+                }
+                JSONObject p = new JSONObject();
+                p.put("format", jpeg ? "jpeg" : "png");
+                if (jpeg) p.put("quality", quality);
+                int capturedHeight = height;
+                if (fullPage) {
+                    String lm = CdpLocalClient.executeCdp(webView, "Page.getLayoutMetrics", new JSONObject());
+                    JSONObject size = parseCdp(lm, "Page.getLayoutMetrics").optJSONObject("result");
+                    size = size != null ? size.optJSONObject("cssContentSize") : null;
+                    if (size != null && size.optDouble("height", 0) > 0) {
+                        capturedHeight = (int) Math.min(16000, Math.ceil(size.optDouble("height")));
+                        JSONObject clip = new JSONObject();
+                        clip.put("x", 0);
+                        clip.put("y", 0);
+                        clip.put("width", width);
+                        clip.put("height", capturedHeight);
+                        clip.put("scale", 1);
+                        p.put("clip", clip);
+                        p.put("captureBeyondViewport", true);
+                    }
+                }
+                String capRes = CdpLocalClient.executeCdp(webView, "Page.captureScreenshot", p);
+                byte[] bytes = null;
+                try {
+                    JSONObject cap = parseCdp(capRes, "Page.captureScreenshot");
+                    JSONObject capResult = cap.optJSONObject("result");
+                    String data = capResult != null ? capResult.optString("data", "") : "";
+                    if (!data.isEmpty()) bytes = Base64.decode(data, Base64.DEFAULT);
+                } catch (Exception ignored) {}
+                if (bytes == null) {
+                    // CDP capture needs compositor frames, which a hidden WebView never produces.
+                    // Fall back to drawing the view natively at the requested size.
+                    bytes = nativeSizedCapture(webView, width, height, (float) deviceScale, jpeg, quality);
+                    result.put("capture_mode", "native_fallback");
+                }
+                if (bytes == null) {
+                    result.put("status", "error");
+                    result.put("message", "Page.captureScreenshot failed and native fallback failed: " +
+                            (capRes != null && capRes.length() > 300 ? capRes.substring(0, 300) : capRes));
+                    return result;
+                }
+
+
+                File file;
+                String ext = jpeg ? ".jpg" : ".png";
+                if (outputPath != null && !outputPath.trim().isEmpty()) {
+                    file = PathResolver.resolveFile(outputPath, context);
+                } else {
+                    file = new File(context != null ? context.getCacheDir() : new File("/data/local/tmp"),
+                            "webview_shot_" + width + "x" + height + "_" + System.currentTimeMillis() + ext);
+                }
+                File parent = file.getParentFile();
+                if (parent != null && !parent.exists()) parent.mkdirs();
+                FileOutputStream fos = new FileOutputStream(file);
+                fos.write(bytes);
+                fos.close();
+
+                // Downscaled JPEG preview that fits the ~64KB tool-result budget.
+                Bitmap full = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                String previewB64 = "";
+                if (full != null) {
+                    final int budget = 64 * 1024 - 1024;
+                    float scale = Math.min(1f, 720f / Math.max(1, full.getWidth()));
+                    int[] qualities = {70, 50, 35};
+                    outer:
+                    while (true) {
+                        int sw = Math.max(1, (int) (full.getWidth() * scale));
+                        int sh = Math.max(1, (int) (full.getHeight() * scale));
+                        Bitmap b = Bitmap.createScaledBitmap(full, sw, sh, true);
+                        try {
+                            for (int q : qualities) {
+                                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                                b.compress(Bitmap.CompressFormat.JPEG, q, bo);
+                                previewB64 = Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP);
+                                int escaped = previewB64.length();
+                                for (int i = 0; i < previewB64.length(); i++) if (previewB64.charAt(i) == '/') escaped++;
+                                if (escaped <= budget) break outer;
+                            }
+                        } finally {
+                            if (b != full) b.recycle();
+                        }
+                        if (sw == 1 && sh == 1) break;
+                        scale *= 0.8f;
+                    }
+                    result.put("pixel_width", full.getWidth());
+                    result.put("pixel_height", full.getHeight());
+                    full.recycle();
+                }
+
+                result.put("status", "success");
+                result.put("image_mime", "image/jpeg");
+                result.put("image_base64", previewB64);
+                result.put("file_path", file.getAbsolutePath());
+                result.put("file_mime", jpeg ? "image/jpeg" : "image/png");
+                result.put("file_size_bytes", bytes.length);
+                result.put("width", width);
+                result.put("height", capturedHeight);
+                result.put("device_scale_factor", deviceScale);
+                result.put("note", "image_base64 is a downscaled preview; full-resolution image is at file_path.");
+            } finally {
+                try {
+                    CdpLocalClient.executeCdp(webView, "Emulation.clearDeviceMetricsOverride", new JSONObject());
+                } catch (Exception ignored) {}
+            }
+        } catch (Exception e) {
+            try {
+                result.put("status", "error");
+                result.put("message", String.valueOf(e.getMessage()));
+            } catch (Exception ignored) {}
+        }
+        return result;
+    }
+
+    private static JSONObject parseCdp(String raw, String method) throws Exception {
+        if (raw == null || !raw.trim().startsWith("{")) {
+            throw new IllegalStateException(method + " failed: " + (raw == null ? "null" : (raw.length() > 300 ? raw.substring(0, 300) : raw)));
+        }
+        return new JSONObject(raw);
     }
 
     public void closeWebView(final WebView webView) {

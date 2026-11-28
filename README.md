@@ -199,4 +199,4 @@ was created, fix the issue and cut a new patch version instead of re-tagging.
 
 ## License
 
-Work in Progress.
+VibeStudio is licensed under the GNU General Public License v3.0 (GPL-3.0-only). See [LICENSE](LICENSE).

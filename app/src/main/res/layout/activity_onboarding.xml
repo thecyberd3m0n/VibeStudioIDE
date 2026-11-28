@@ -173,71 +173,11 @@
             android:gravity="center"
             android:visibility="gone">
 
-            <TextView
-                android:layout_width="-2px"
-                android:layout_height="-2px"
-                android:text="🐧"
-                android:textSize="54sp"
-                android:layout_marginBottom="16dp" />
-
-            <TextView
-                android:layout_width="-2px"
-                android:layout_height="-2px"
-                android:text="Installing Environment"
-                android:textColor="#FFFFFF"
-                android:textSize="20sp"
-                android:textStyle="bold"
-                android:layout_marginBottom="8dp" />
-
-            <TextView
-                android:id="@+id/status_message"
-                android:layout_width="-2px"
-                android:layout_height="-2px"
-                android:text="Preparing proot Linux environment with bash..."
-                android:textColor="#3B82F6"
-                android:textSize="13sp"
-                android:gravity="center"
-                android:layout_marginBottom="16dp" />
-
-            <!-- Log Terminal Output View -->
-            <RelativeLayout
+            <com.vibestudio.app.ux.EnvProgressView
+                android:id="@+id/env_progress"
                 android:layout_width="-1px"
-                android:layout_height="160dp"
-                android:layout_marginBottom="12dp">
+                android:layout_height="-2px" />
 
-                <ScrollView
-                    android:id="@+id/install_log_scroll"
-                    android:layout_width="-1px"
-                    android:layout_height="-1px"
-                    android:background="#0A0A0A"
-                    android:padding="10dp">
-
-                    <TextView
-                        android:id="@+id/install_log_text"
-                        android:layout_width="-1px"
-                        android:layout_height="-2px"
-                        android:textColor="#00FF66"
-                        android:textSize="11sp"
-                        android:typeface="monospace"
-                        android:textIsSelectable="true"
-                        android:text="[installer] Ready to set up Termux-like environment.\n[installer] Target: /data/data/com.vibestudio.app/files/usr\n" />
-                </ScrollView>
-
-                <Button
-                    android:id="@+id/btn_copy_logs"
-                    android:layout_width="-2px"
-                    android:layout_height="32dp"
-                    android:layout_alignParentEnd="true"
-                    android:layout_alignParentRight="true"
-                    android:layout_alignParentTop="true"
-                    android:layout_margin="8dp"
-                    android:text="Copy Logs"
-                    android:textColor="#FFFFFF"
-                    android:textSize="10sp"
-                    android:background="@drawable/bg_btn_secondary"
-                    android:paddingLeft="10dp"
-                    android:paddingRight="10dp" />
-            </RelativeLayout>
 
         </LinearLayout>
 

@@ -26,7 +26,7 @@ android {
         applicationId (project.findProperty("appId") ?: "com.vibestudio.app")
         minSdk 26
         targetSdk 28
-        versionCode 13
+        versionCode 14
         versionName "0.3.0"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

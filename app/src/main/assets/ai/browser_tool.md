@@ -11,7 +11,7 @@ The `browser` skill provides full control over VibeStudio's integrated WebView f
 - `browser_click`: Click an element matching a CSS selector or coordinates.
 - `browser_type`: Type text into an input field matching a CSS selector.
 - `browser_cdp_command`: Run a raw Chrome DevTools Protocol command.
-- `browser_screenshot`: Capture a visual screenshot of the rendered page.
+- `browser_screenshot`: Capture a visual screenshot of the rendered page. Optional `width`+`height` (CSS px) emulate a viewport via CDP (plus `device_scale_factor`, `full_page`, `format` png/jpeg, `quality`, `wait_ms`, `output_path`, `mobile`); the full-resolution image is saved to `file_path`, the inline image is only a downscaled preview. Emulation is cleared afterwards.
 - `browser_get_current_url`: Retrieve the current URL and page title.
 - `browser_close_tab`: Close a browser session/tab.
 
