@@ -43,6 +43,15 @@ jobs:
           chmod 600 config.yml
           git clone -q "$GITHUB_WORKSPACE" build/com.vibestudio.app
           git -C build/com.vibestudio.app checkout -q "$GITHUB_SHA"
+          # gradlew-fdroid is not shipped by the git install; use the project's own wrapper
+          cat > "$W/gradle-wrapper-shim.sh" <<'SHIM'
+          #!/bin/bash
+          d="$PWD"
+          while [ ! -x "$d/gradlew" ] && [ "$d" != "/" ]; do d="$(dirname "$d")"; done
+          exec "$d/gradlew" "$@"
+          SHIM
+          chmod +x "$W/gradle-wrapper-shim.sh"
+          echo "gradle: $W/gradle-wrapper-shim.sh" >> config.yml
           mkdir -p config
           printf 'Development:\n  name: Development\n' > config/categories.yml
           echo "W=$W" >> "$GITHUB_ENV"
