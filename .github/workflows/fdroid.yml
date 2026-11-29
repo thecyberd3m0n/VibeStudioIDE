@@ -1,0 +1,60 @@
+name: F-Droid check
+
+# Runs `fdroid lint` and `fdroid build` for the recipe in fdroid/com.vibestudio.app.yml
+# against the commit being tested (placeholder TODO_COMMIT is replaced by the current SHA).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fdroid-stage3]
+    paths: ['fdroid/**', '.github/workflows/fdroid.yml', 'app/**', 'libtermux-android/**']
+
+jobs:
+  fdroid:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358 cmake;3.22.1
+
+      - name: Install fdroidserver
+        run: pipx install fdroidserver
+
+      - name: Prepare fdroid workspace
+        run: |
+          W="$RUNNER_TEMP/fdroid"
+          mkdir -p "$W/metadata"
+          cd "$W"
+          sed -e "s/TODO_COMMIT/${GITHUB_SHA}/" \
+              -e "s#^Repo: .*#Repo: ${GITHUB_WORKSPACE}#" \
+              "$GITHUB_WORKSPACE/fdroid/com.vibestudio.app.yml" > metadata/com.vibestudio.app.yml
+          cat > config.yml <<CFG
+          sdk_path: ${ANDROID_HOME}
+          ndk_paths:
+            r28c: ${ANDROID_HOME}/ndk/28.2.13676358
+          CFG
+          chmod 600 config.yml
+          echo "W=$W" >> "$GITHUB_ENV"
+
+      - name: fdroid lint
+        working-directory: ${{ env.W }}
+        run: fdroid lint -v com.vibestudio.app
+
+      - name: fdroid build
+        working-directory: ${{ env.W }}
+        run: fdroid build -v -l com.vibestudio.app
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fdroid-unsigned-apk
+          path: ${{ env.W }}/unsigned/*.apk
+          if-no-files-found: warn
