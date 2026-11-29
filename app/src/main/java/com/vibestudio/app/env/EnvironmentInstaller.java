@@ -351,56 +351,13 @@ public class EnvironmentInstaller {
             LogViewerService.getInstance().i(TAG, "Configured apt.conf at " + aptConfFile.getAbsolutePath());
 
             setupDefaultMirrors(usrDir);
-            fixSourcesListFiles(usrDir);
         } catch (Exception e) {
             LogViewerService.getInstance().w(TAG, "Failed to setup APT environment", e);
             throw new RuntimeException("Failed to setup APT environment", e);
         }
     }
 
-    private void fixSourcesListFiles(File usrDir) {
-        try {
-            File aptEtcDir = new File(usrDir, "etc/apt");
-            List<File> sourcesFiles = new ArrayList<>();
-            File mainSources = new File(aptEtcDir, "sources.list");
-            if (mainSources.exists()) sourcesFiles.add(mainSources);
-
-            File sourcesListDir = new File(aptEtcDir, "sources.list.d");
-            if (sourcesListDir.exists() && sourcesListDir.isDirectory()) {
-                File[] listFiles = sourcesListDir.listFiles();
-                if (listFiles != null) {
-                    for (File f : listFiles) {
-                        if (f.isFile() && f.getName().endsWith(".list")) {
-                            sourcesFiles.add(f);
-                        }
-                    }
-                }
-            }
-
-            for (File f : sourcesFiles) {
-                String content = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
-                String[] lines = content.split("\n");
-                StringBuilder sb = new StringBuilder();
-                boolean modified = false;
-                for (String line : lines) {
-                    String trimmed = line.trim();
-                    if (trimmed.startsWith("deb ") && !trimmed.contains("[trusted=yes]") && !trimmed.contains("signed-by=")) {
-                        line = line.replaceFirst("deb\\s+", "deb [trusted=yes] ");
-                        modified = true;
-                    }
-                    sb.append(line).append("\n");
-                }
-                if (modified) {
-                    Files.write(f.toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));
-                    LogViewerService.getInstance().i(TAG, "Updated sources file with trusted=yes: " + f.getName());
-                }
-            }
-        } catch (Exception e) {
-            LogViewerService.getInstance().w(TAG, "Failed to fix sources list files", e);
-        }
-    }
-
-            private int processDirectoryForTermuxPaths(File dir, byte[] matchUsr, byte[] replaceUsr, byte[] matchHome, byte[] replaceHome, int depth) {
+    private int processDirectoryForTermuxPaths(File dir, byte[] matchUsr, byte[] replaceUsr, byte[] matchHome, byte[] replaceHome, int depth) {
         if (depth > 8 || dir == null) return 0;
         File[] files = dir.listFiles();
         if (files == null) return 0;
