@@ -12,9 +12,9 @@ RepoType: git
 Repo: https://github.com/thecyberd3m0n/VibeStudioIDE.git
 
 Builds:
-  - versionName: 0.3.1
-    versionCode: 15
-    commit: fd79e71e49765e94ef329ceeb3291333b07a0908
+  - versionName: 0.3.2
+    versionCode: 16
+    commit: a317dfaceeac9c18cbc2c52f63d05275264e184c
     subdir: app
     gradle:
       - yes
@@ -25,5 +25,5 @@ Builds:
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
 UpdateCheckData: app/build.gradle|versionCode (\d+)|.|versionName "([\d.]+)"
-CurrentVersion: 0.3.1
-CurrentVersionCode: 15
+CurrentVersion: 0.3.2
+CurrentVersionCode: 16
