@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1]
+### Added
+- F-Droid preparation: fastlane metadata (en-US), CI workflow that runs `fdroid lint` and `fdroid build`.
+### Changed
+- Bootstrap and proot are fetched from pinned `vibestudio-packages` releases and verified with SHA-256.
+- `libtermux.so` is built from source (arm64 only); prebuilt binaries and `debug.keystore` removed from git.
+- Apt repository is GPG-signed and used with `signed-by`.
+- Added GPL-3.0 `LICENSE` and a draft `THIRD_PARTY_LICENSES.md`.
+
 ## [0.3.0]
 
 ### Added
