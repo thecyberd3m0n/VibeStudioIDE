@@ -14,7 +14,7 @@ Repo: https://github.com/thecyberd3m0n/VibeStudioIDE.git
 Builds:
   - versionName: 0.3.1
     versionCode: 15
-    commit: TODO_COMMIT   # tag v0.3.1
+    commit: fd79e71e49765e94ef329ceeb3291333b07a0908
     subdir: app
     gradle:
       - yes
