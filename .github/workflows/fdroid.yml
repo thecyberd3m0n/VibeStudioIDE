@@ -42,6 +42,8 @@ jobs:
             r28c: ${ANDROID_HOME}/ndk/28.2.13676358
           CFG
           chmod 600 config.yml
+          git clone -q "$GITHUB_WORKSPACE" build/com.vibestudio.app
+          git -C build/com.vibestudio.app checkout -q "$GITHUB_SHA"
           mkdir -p config
           printf 'Development:\n  name: Development\n' > config/categories.yml
           echo "W=$W" >> "$GITHUB_ENV"
@@ -52,7 +54,9 @@ jobs:
 
       - name: fdroid build
         working-directory: ${{ env.W }}
-        run: fdroid build -v -l com.vibestudio.app
+        run: |
+          fdroid build -v -l com.vibestudio.app
+          ls unsigned/*.apk
 
       - uses: actions/upload-artifact@v4
         if: always()
