@@ -341,11 +341,14 @@ public class EnvironmentInstaller {
                     "Dir::Bin::gpgv \"" + new File(usrDir, "bin/gpgv").getAbsolutePath() + "\";\n" +
                     "DPKG::Options { \"--root=" + usrDir.getAbsolutePath() + "\"; \"--admindir=" + dpkgDir.getAbsolutePath() + "\"; \"--force-script-chrootless\"; \"--force-unsafe-io\"; \"--force-confdef\"; \"--force-confold\"; };\n" +
                     "APT::System \"Debian dpkg interface\";\n" +
-                    "APT::Get::AllowUnauthenticated \"true\";\n" +
-                    "Acquire::AllowInsecureRepositories \"true\";\n" +
-                    "Acquire::AllowDowngradeToInsecureRepositories \"true\";\n" +
-                    "Acquire::https::Verify-Peer \"false\";\n" +
-                    "Acquire::ssl::Verify-Peer \"false\";\n";
+                    "APT::Get::AllowUnauthenticated \"false\";\n" +
+                    "Acquire::AllowInsecureRepositories \"false\";\n" +
+                    "Acquire::AllowDowngradeToInsecureRepositories \"false\";\n" +
+                    "Acquire::https::Verify-Peer \"true\";\n" +
+                    "Acquire::https::Verify-Host \"true\";\n" +
+                    "Acquire::https::CaInfo \"" + new File(usrDir, "etc/tls/cert.pem").getAbsolutePath() + "\";\n";
+
+
 
             Files.write(aptConfFile.toPath(), aptConfContent.getBytes(StandardCharsets.UTF_8));
             LogViewerService.getInstance().i(TAG, "Configured apt.conf at " + aptConfFile.getAbsolutePath());
