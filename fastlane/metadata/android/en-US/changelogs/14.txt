@@ -1,0 +1,3 @@
+- Signed package repository and SHA-256 verified bootstrap
+- Reproducible build from source
+- UI improvements

@@ -1,0 +1,20 @@
+VibeStudio is a development environment that runs entirely on your phone. Your code, builds and tools stay on the device: nothing is compiled or executed on a remote server.
+
+<b>Features</b>
+<ul>
+<li>Code editor with syntax highlighting</li>
+<li>Built-in terminal with a Linux-style environment (apt packages, git, ssh)</li>
+<li>Git integration and SSH key generation</li>
+<li>Built-in browser preview for web projects</li>
+<li>Web development tooling: HTML, CSS, JavaScript, TypeScript, Node.js</li>
+<li>Optional AI coding agent that works with a model provider of your choice</li>
+<li>Works offline once the environment is installed</li>
+</ul>
+
+<b>Privacy</b>
+VibeStudio has no account and no telemetry. The AI agent is optional and only contacts the provider you configure.
+
+<b>Environment packages</b>
+On first start VibeStudio downloads a base environment and packages from its own apt repository (built from github.com/thecyberd3m0n/vibestudio-packages). The repository is signed with GPG and the downloaded bootstrap is verified with SHA-256.
+
+VibeStudio is free software licensed under GPL-3.0.
