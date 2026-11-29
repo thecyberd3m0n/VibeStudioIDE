@@ -46,7 +46,7 @@ jobs:
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 
-      # TODO: add `./gradlew :app:testDebugUnitTest` once app/src/test compiles under Gradle
+      # Unit tests are not run here: app/src/test does not compile under Gradle yet
       # (GitConflictParsingTest has a bad static import; OnboardingActivityTest references R.id.step4_layout).
 
       - name: Name debug APK with architecture

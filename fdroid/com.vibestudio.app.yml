@@ -19,8 +19,6 @@ Builds:
     gradle:
       - yes
     ndk: 28.2.13676358
-    # TODO: verify whether F-Droid buildserver has CMake 3.22.1 (sdkmanager) and network
-    # access for BootstrapFetchPlugin (bootstrap zip + proot, SHA-256 verified).
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags

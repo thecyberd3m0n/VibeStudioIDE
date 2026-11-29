@@ -1,7 +1,7 @@
 name: F-Droid check
 
 # Runs `fdroid lint` and `fdroid build` for the recipe in fdroid/com.vibestudio.app.yml
-# against the commit being tested (placeholder TODO_COMMIT is replaced by the current SHA).
+# against the commit being tested (the `commit:` line is replaced by the current SHA).
 
 on:
   workflow_dispatch:
@@ -33,7 +33,7 @@ jobs:
           W="$RUNNER_TEMP/fdroid"
           mkdir -p "$W/metadata"
           cd "$W"
-          sed -e "s/TODO_COMMIT/${GITHUB_SHA}/" \
+          sed -E "s/^(    commit: ).*/\1${GITHUB_SHA}/" \
               "$GITHUB_WORKSPACE/fdroid/com.vibestudio.app.yml" > metadata/com.vibestudio.app.yml
           cat > config.yml <<CFG
           sdk_path: ${ANDROID_HOME}

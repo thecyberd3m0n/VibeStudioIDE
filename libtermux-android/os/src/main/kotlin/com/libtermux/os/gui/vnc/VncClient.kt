@@ -400,7 +400,7 @@ class VncClient(
         val len  = inp.readInt()
         val text = ByteArray(len).also { inp.readFully(it) }
         TermuxLogger.d("VNC server cut: ${String(text).take(80)}")
-        // TODO: copy to Android clipboard
+        // Clipboard sync to Android is not implemented
     }
 
     // ── Cleanup ───────────────────────────────────────────────────────────
