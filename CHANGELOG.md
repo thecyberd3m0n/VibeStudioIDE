@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.2]
+### Added
+- Settings → About tab (also linked from Home): app version, architecture, author info and a "Report an issue" link to GitHub Issues.
+### Changed
+- Launcher header redesigned to match the website logo (Poppins wordmark, larger centered rocket).
+- `build.sh` compiles `libtermux.so` with clang (no libc++ runtime dependency) and supports `KEYSTORE=` to choose the signing key.
+
 ## [0.3.1]
 ### Added
 - F-Droid preparation: fastlane metadata (en-US), CI workflow that runs `fdroid lint` and `fdroid build`.

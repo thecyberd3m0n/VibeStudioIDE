@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#121212"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <!-- Brand lockup -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingBottom="20dp">
+
+            <ImageView
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:contentDescription="VibeStudio IDE"
+                android:src="@drawable/ic_rocket_mark" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingLeft="12dp">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/poppins_semibold"
+                        android:includeFontPadding="false"
+                        android:text="VibeStudio "
+                        android:textColor="#F2F2F5"
+                        android:textSize="24sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/poppins_regular"
+                        android:includeFontPadding="false"
+                        android:text="IDE"
+                        android:textColor="#1ECFBA"
+                        android:textSize="24sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/about_version_headline"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textColor="#9A9FB0"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Version & architecture -->
+        <TextView
+            style="@style/AboutSectionTitle"
+            android:text="VERSION &amp; ARCHITECTURE" />
+
+        <TableLayout
+            android:id="@+id/about_build_info"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#1E1E28"
+            android:padding="16dp"
+            android:stretchColumns="1" />
+
+        <!-- Author -->
+        <TextView
+            style="@style/AboutSectionTitle"
+            android:layout_marginTop="24dp"
+            android:text="AUTHOR" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#1E1E28"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="84dp"
+                    android:layout_height="84dp"
+                    android:contentDescription="Dmitrij Rysanow"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/author_photo" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:paddingLeft="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/poppins_semibold"
+                        android:text="Dmitrij Rysanow"
+                        android:textColor="#F2F2F5"
+                        android:textSize="18sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Senior Fullstack Developer"
+                        android:textColor="#1ECFBA"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:lineSpacingExtra="3dp"
+                android:text="Creator of VibeStudio IDE. Senior Fullstack Developer with 10+ years of commercial experience, including application architecture, CI/CD and cloud delivery. Builds MCP integrations and mobile AI tooling that give agents verifiable control of the browser (Chrome DevTools Protocol) and the device."
+                android:textColor="#B8B8C4"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/about_link_website"
+                style="@style/AboutLink"
+                android:text="🌐  dmitrijrysanow.pro" />
+
+            <TextView
+                android:id="@+id/about_link_linkedin"
+                style="@style/AboutLink"
+                android:text="💼  linkedin.com/in/tcdsoftware" />
+
+            <TextView
+                android:id="@+id/about_link_email"
+                style="@style/AboutLink"
+                android:text="✉️  dmitrij.rysanow@gmail.com" />
+
+            <TextView
+                android:id="@+id/about_link_project"
+                style="@style/AboutLink"
+                android:text="📦  vibestudio-ide.dev" />
+
+            <TextView
+                android:id="@+id/about_link_issue"
+                style="@style/AboutLink"
+                android:text="🐞  Report an issue" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

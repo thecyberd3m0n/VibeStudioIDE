@@ -1,0 +1,2 @@
+- New About page in Settings: version, architecture, author and issue link
+- Refreshed launcher logo

@@ -18,6 +18,10 @@ public class SettingsFragment extends Fragment {
     private TextView mBtnModels;
     private TextView mBtnLogs;
     private TextView mBtnGit;
+    private TextView mBtnAbout;
+
+    /** Sub-tab to show the next time Settings is created (set by Home shortcuts). */
+    public static int sPendingSubTab = -1;
 
     @Nullable
     @Override
@@ -27,13 +31,17 @@ public class SettingsFragment extends Fragment {
         mBtnModels = view.findViewById(R.id.btn_settings_models);
         mBtnLogs = view.findViewById(R.id.btn_settings_logs);
         mBtnGit = view.findViewById(R.id.btn_settings_git);
+        mBtnAbout = view.findViewById(R.id.btn_settings_about);
 
         if (mBtnModels != null) mBtnModels.setOnClickListener(v -> switchSubTab(0));
         if (mBtnLogs != null) mBtnLogs.setOnClickListener(v -> switchSubTab(1));
         if (mBtnGit != null) mBtnGit.setOnClickListener(v -> switchSubTab(2));
+        if (mBtnAbout != null) mBtnAbout.setOnClickListener(v -> switchSubTab(3));
 
         if (savedInstanceState == null) {
-            switchSubTab(0);
+            int start = sPendingSubTab >= 0 ? sPendingSubTab : 0;
+            sPendingSubTab = -1;
+            switchSubTab(start);
         }
 
         return view;
@@ -51,6 +59,10 @@ public class SettingsFragment extends Fragment {
             case 1:
                 selectedFragment = new LogViewerFragment();
                 setTabActive(mBtnLogs);
+                break;
+            case 3:
+                selectedFragment = new AboutFragment();
+                setTabActive(mBtnAbout);
                 break;
             case 2:
             default:
@@ -80,6 +92,10 @@ public class SettingsFragment extends Fragment {
         if (mBtnGit != null) {
             mBtnGit.setBackgroundColor(inactiveBg);
             mBtnGit.setTextColor(inactiveText);
+        }
+        if (mBtnAbout != null) {
+            mBtnAbout.setBackgroundColor(inactiveBg);
+            mBtnAbout.setTextColor(inactiveText);
         }
     }
 

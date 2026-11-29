@@ -39,6 +39,22 @@ public class LauncherFragment extends Fragment {
             TabManager.getInstance().openTab(TabType.SETTINGS);
         });
 
+        view.findViewById(R.id.btn_launch_about).setOnClickListener(v -> {
+            // Settings is single-instance: if already open, switch its sub-tab directly.
+            for (com.vibestudio.app.tab.TabItem tab : TabManager.getInstance().getTabs()) {
+                if (tab.getType() == TabType.SETTINGS && tab.getFragment() instanceof SettingsFragment) {
+                    SettingsFragment sf = (SettingsFragment) tab.getFragment();
+                    TabManager.getInstance().selectTab(tab);
+                    if (sf.isAdded()) {
+                        sf.switchSubTab(3);
+                        return;
+                    }
+                }
+            }
+            SettingsFragment.sPendingSubTab = 3;
+            TabManager.getInstance().openTab(TabType.SETTINGS);
+        });
+
         return view;
     }
 }

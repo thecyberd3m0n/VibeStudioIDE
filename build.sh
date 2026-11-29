@@ -194,6 +194,11 @@ fi
 
 echo "=== Adding DEX files to APK ==="
 ./fetch_bootstrap.sh
+# libtermux.so is built from source (app/src/main/cpp, same flags as CMakeLists.txt); arm64 only.
+echo "=== Compiling libtermux.so (clang) ==="
+mkdir -p app/src/main/jniLibs/arm64-v8a
+clang++ -std=c++17 -shared -fPIC -O2 -fstack-protector-strong -fno-exceptions -fno-rtti -nostdlib++ -Wall -Wextra -Wno-unused-parameter \
+  app/src/main/cpp/termux.cpp -o app/src/main/jniLibs/arm64-v8a/libtermux.so -llog
 # Add native libraries (e.g. libtermux.so) into lib/ in the APK
 if [ -d "app/src/main/jniLibs" ]; then
     echo "=== Adding native libraries to APK ==="
@@ -214,11 +219,13 @@ for dex in $DEX_FILES; do
 done
 
 echo "=== Signing & Aligning APK ==="
-if [ ! -f debug.keystore ]; then
-  keytool -genkey -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+# Override with KEYSTORE=/path/to/debug.keystore to sign with another key (e.g. to update an already installed build).
+KEYSTORE="${KEYSTORE:-debug.keystore}"
+if [ ! -f "$KEYSTORE" ]; then
+  keytool -genkey -v -keystore "$KEYSTORE" -alias androiddebugkey -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 fi
 
-jarsigner -keystore debug.keystore -storepass android -keypass android bin/app.unsigned.apk androiddebugkey > /dev/null
+jarsigner -keystore "$KEYSTORE" -storepass android -keypass android bin/app.unsigned.apk androiddebugkey > /dev/null
 
 rm -f bin/app.aligned.apk
 zipalign -v -p 4 bin/app.unsigned.apk bin/app.aligned.apk > /dev/null
@@ -228,6 +235,6 @@ if [ "$APP_ID" != "com.vibestudio.app" ]; then
     APK_NAME="VibeStudio-Dev.apk"
 fi
 
-apksigner sign --ks debug.keystore --ks-pass pass:android --min-sdk-version 26 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out bin/$APK_NAME bin/app.aligned.apk
+apksigner sign --ks "$KEYSTORE" --ks-pass pass:android --min-sdk-version 26 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out bin/$APK_NAME bin/app.aligned.apk
 
 echo "=== VibeStudio Build Complete! APK generated at bin/$APK_NAME ==="
