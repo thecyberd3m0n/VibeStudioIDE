@@ -34,7 +34,6 @@ jobs:
           mkdir -p "$W/metadata"
           cd "$W"
           sed -e "s/TODO_COMMIT/${GITHUB_SHA}/" \
-              -e "s#^Repo: .*#Repo: ${GITHUB_WORKSPACE}#" \
               "$GITHUB_WORKSPACE/fdroid/com.vibestudio.app.yml" > metadata/com.vibestudio.app.yml
           cat > config.yml <<CFG
           sdk_path: ${ANDROID_HOME}
@@ -55,6 +54,7 @@ jobs:
       - name: fdroid build
         working-directory: ${{ env.W }}
         run: |
+          sed -i "s#^Repo: .*#Repo: ${GITHUB_WORKSPACE}#" metadata/com.vibestudio.app.yml
           fdroid build -v -l com.vibestudio.app
           ls unsigned/*.apk
 
