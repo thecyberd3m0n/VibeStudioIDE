@@ -42,6 +42,8 @@ jobs:
             r28c: ${ANDROID_HOME}/ndk/28.2.13676358
           CFG
           chmod 600 config.yml
+          mkdir -p config
+          printf 'Development:\n  name: Development\n' > config/categories.yml
           echo "W=$W" >> "$GITHUB_ENV"
 
       - name: fdroid lint
