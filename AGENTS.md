@@ -5,10 +5,9 @@
 
 - `README.md` - project overview for humans.
 - `docs/DEVELOPMENT_TERMUX.md` - build/test/run via Termux (`./build.sh`, `./test.sh`, `./test-shizuku.sh`).
-- `docs/PROOT_FOR_SDK_29.md` - why targetSdk is 28 and the proot runtime design (read before touching targetSdk or the Linux runtime).
+- `docs/PROOT_FOR_SDK_29.md` - why targetSdk is 36 (Play) and the proot + Debian runtime design (read before touching targetSdk or the Linux runtime).
 - `CHANGELOG.md` - release notes (release procedure: `.github/skills/vibestudio-upgrade/SKILL.md`).
 - `app/src/main/assets/ai/*.md` - runtime prompts bundled into the app (NOT agent docs; do not move).
-- `libtermux-android/README.md` - terminal library docs.
 
 ---
 
@@ -114,12 +113,12 @@ This document outlines the strict architectural principles, code rules, and desi
 To build and test VibeStudio from inside another VibeStudio instance, build a dev variant with a different package id so both install side by side. No source patching is needed:
 
 ```
-APP_ID=com.vibestudio.dev ./build.sh        # Termux build
+APP_ID=com.vibestudio.dev ./build.sh        # build
 ./gradlew assembleDebug -PappId=com.vibestudio.dev   # Gradle build
 ```
 
 - Default (no `APP_ID`/`appId`) is unchanged: `com.vibestudio.app`. CI is unaffected.
-- `APP_ID` must have the **same length** as `com.vibestudio.app` (termux paths are byte-patched in `OnboardingActivity`).
+- `APP_ID` must have the **same length** as `com.vibestudio.app` .
 - Java packages/`namespace` stay `com.vibestudio.app`; `build.sh` uses `--rename-manifest-package` + `--custom-package`. FileProvider authority is `${applicationId}.fileprovider`.
 - Runtime paths derive from `getPackageName()` (Java) / `$APP_PKG` (bootstrap script); never hardcode the package id.
 - `build_test_apk.sh` and `test-shizuku.sh` also honor `APP_ID`.

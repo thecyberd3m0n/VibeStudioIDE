@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [fdroid-stage3]
-    paths: ['fdroid/**', '.github/workflows/fdroid.yml', 'app/**', 'libtermux-android/**']
+    paths: ['fdroid/**', '.github/workflows/fdroid.yml', 'app/**']
 
 jobs:
   fdroid:

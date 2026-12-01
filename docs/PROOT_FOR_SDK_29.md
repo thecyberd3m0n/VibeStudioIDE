@@ -1,5 +1,12 @@
 # PROOT_FOR_SDK_29 — a rootless, ptrace‑free Linux runtime for `targetSdk ≥ 29`
 
+> **Current implementation.** The shipped runtime is a Debian bookworm arm64 rootfs
+> (`files/debian-fs`, downloaded by `EnvironmentInstaller`) run under Termux's `proot`
+> (`libproot.so`, `libprootloader.so`, `libtalloc.so`, `libandroid-shmem.so` in `jniLibs/`,
+> pinned by SHA-256 in `bootstrap-checksums.properties` and fetched by `fetch_bootstrap.sh`).
+> Every PTY (`TerminalSessionManager`) and the onboarding install step run inside that guest;
+> the old Termux `usr/` bootstrap (bash/apt/dpkg) was removed. targetSdk is 36 (current Google Play requirement).
+
 > **Why this file is named for SDK 29.** Android 10 (API level 29) is the exact
 > point where the platform enforces **W^X** on app‑private storage: an app whose
 > `targetSdkVersion ≥ 29` may **not** `execve()` or `mmap(PROT_EXEC)` a file it

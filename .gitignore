@@ -6,7 +6,6 @@ bin/
 obj/
 *.apk
 VibeStudio.apk
-libtermux_classes/
 app/src/main/java/com/vibestudio/app/R.java
 debug.keystore
 keystore.properties
@@ -23,8 +22,6 @@ gen_r/
 compiled_res/
 build/extracted_aars/
 
-# libtermux-android bootstrap binaries (fetched by build-logic/bootstrap-fetch)
-libtermux-android/bootstrap-*/src/main/jniLibs/
 
 # Android Studio and IDE local files
 .idea/

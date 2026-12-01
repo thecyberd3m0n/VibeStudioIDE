@@ -57,17 +57,13 @@ Non-negotiable principles (every architecture decision is checked against these)
 ## Getting Started
 
 ### 1. Clone the Repository
-VibeStudio uses git submodules for its core terminal functionality (`libtermux-android`). Clone recursively to ensure all components are downloaded:
+Clone the repository:
 
 ```bash
-git clone --recursive https://github.com/AeonCoreX-Lab/VibeStudio.git
+git clone https://github.com/AeonCoreX-Lab/VibeStudio.git
 cd VibeStudio
 ```
 
-If you already cloned without submodules, run:
-```bash
-git submodule update --init --recursive
-```
 
 ---
 
