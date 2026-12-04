@@ -148,11 +148,38 @@ File tmp = new File(getFilesDir(), "proot-tmp");
             rc.write("nameserver 8.8.8.8\nnameserver 1.1.1.1\n".getBytes());
         }
         java.nio.file.Files.createDirectories(new File(deb, "root").toPath());
-        appendLog("[debian] apt update, install git + openssh-client ...");
-        int rc = runInDebian(libDir, shim, tmp, deb,
-                "export DEBIAN_FRONTEND=noninteractive; A='-o APT::Sandbox::User=root -o Debug::NoLocking=1'; "
-                + "apt-get $A update && apt-get $A install -y git openssh-client ca-certificates && git --version && ssh -V");
+        appendLog("[debian] running vibestudio-bootstrap.sh ...");
+        String script;
+        try (java.io.InputStream in = ctx.getAssets().open("vibestudio-bootstrap.sh")) {
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            for (int n; (n = in.read(buf)) > 0; ) bos.write(buf, 0, n);
+            script = bos.toString("UTF-8");
+        }
+        int rc = runInDebian(libDir, shim, tmp, deb, script);
         if (rc != 0) throw new IllegalStateException("Debian setup failed, exit=" + rc);
+
+        // Legacy Termux prefix (files/usr) is dead weight once Debian works. Runs only after a successful install; $HOME is never touched.
+        File legacyUsr = new File(getFilesDir(), "usr");
+        if (legacyUsr.exists()) {
+            appendLog("[debian] removing legacy Termux prefix " + legacyUsr);
+            try {
+                java.nio.file.Files.walkFileTree(legacyUsr.toPath(), new java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                    @Override public java.nio.file.FileVisitResult visitFile(java.nio.file.Path p, java.nio.file.attribute.BasicFileAttributes a) throws java.io.IOException {
+                        java.nio.file.Files.delete(p); // symlinks are deleted, never followed
+                        return java.nio.file.FileVisitResult.CONTINUE;
+                    }
+                    @Override public java.nio.file.FileVisitResult postVisitDirectory(java.nio.file.Path d, java.io.IOException e) throws java.io.IOException {
+                        java.nio.file.Files.delete(d);
+                        return java.nio.file.FileVisitResult.CONTINUE;
+                    }
+                });
+            } catch (java.io.IOException e) {
+                appendLog("[debian] WARNING: legacy prefix cleanup incomplete: " + e); // non-fatal, Debian is already installed
+            }
+
+        }
         mDbHelper.setEnvInitialized(true);
     }
+
 }

@@ -48,3 +48,6 @@ compiled_test_res/
 
 # Native libs are built from src/main/cpp
 app/src/main/jniLibs/
+
+# Stale output of the removed libtermux-android Kotlin build
+libtermux_classes/

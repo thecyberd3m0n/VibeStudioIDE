@@ -171,11 +171,12 @@ public class TerminalSessionManager {
                     "-b", tmpDir.getAbsolutePath() + ":/tmp",
                     "-w", cwd,
                     "/usr/bin/env", "-i",
-                    "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + homeDir.getAbsolutePath(),
+                    "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + homeDir.getAbsolutePath(), "USER=dev", "LOGNAME=dev",
                     "TMPDIR=/tmp", "TERM=xterm-256color", "LANG=C.UTF-8",
+
                     "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o StrictHostKeyChecking=no",
                     "GIT_EDITOR=true", "GIT_MERGE_AUTOEDIT=no", "GIT_SEQUENCE_EDITOR=true",
-                    "/bin/bash", "-l"};
+                    "/bin/su", "-m", "-s", "/bin/bash", "dev", "--", "-l"};
             String[] envVars = new String[]{
                     "LD_LIBRARY_PATH=" + shimDir.getAbsolutePath() + ":" + libDir,
                     "PROOT_LOADER=" + new File(libDir, "libprootloader.so").getAbsolutePath(),
