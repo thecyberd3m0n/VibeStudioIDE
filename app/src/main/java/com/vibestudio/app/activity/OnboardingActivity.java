@@ -12,10 +12,6 @@ import android.content.Context;
 import android.text.InputType;
 import android.widget.EditText;
 
-import com.libtermux.LibTermux;
-import com.libtermux.TermuxConfig;
-import com.libtermux.LogLevel;
-import com.libtermux.bootstrap.InstallState;
 
 import android.widget.Toast;
 import com.vibestudio.app.util.IntentUtils;
@@ -113,20 +109,14 @@ public class OnboardingActivity extends Activity {
             boolean isShareOrView = IntentUtils.isShareOrViewIntent(launchIntent);
 
             if (mDbHelper.isEnvInitialized()) {
-                String storedPrefix = mDbHelper.getSetting("env_prefix");
-                File expectedUsrDir = new File(getFilesDir(), "usr");
-                if (storedPrefix != null && new File(storedPrefix).getAbsolutePath().equals(expectedUsrDir.getAbsolutePath())) {
-                    if (com.vibestudio.app.env.EnvironmentUpgrader.needsUpgrade(this)) {
-                        runEnvironmentUpgrade(launchIntent);
-                        return;
-                    }
+                if (new File(getFilesDir(), "debian-fs/usr/bin/bash").exists()) {
                     navigateToMain(launchIntent);
                     return;
                 }
-
-                // Invalid or legacy path (e.g., libtermux/usr), invalidate readiness flag so onboarding completes migration
+                // Legacy Termux-style environment (or missing rootfs): redo onboarding to install Debian.
                 mDbHelper.setEnvInitialized(false);
             }
+
 
             if (isShareOrView) {
                 Toast.makeText(this, "VibeStudio Browser is not ready", Toast.LENGTH_SHORT).show();
@@ -540,7 +530,7 @@ public class OnboardingActivity extends Activity {
                         public void run() {
                             mIsInstalling = false;
                             mIsInstalled = true;
-                            mStatusMessage.setText("LibTermux Linux Environment installed!");
+                            mStatusMessage.setText("Debian Linux environment installed!");
                             mStatusMessage.setTextColor(Color.parseColor("#10B981"));
                             updateStepUi();
                         }
@@ -562,49 +552,6 @@ public class OnboardingActivity extends Activity {
             }
         }).start();
     }
-
-    /** Runs pending environment migrations (assets/migrations/N.sh) on the shared EnvProgressView, then opens the main UI. */
-    private void runEnvironmentUpgrade(final Intent launchIntent) {
-        mHandler = new Handler(Looper.getMainLooper());
-        final com.vibestudio.app.ux.EnvProgressView progress = new com.vibestudio.app.ux.EnvProgressView(this);
-        progress.setHeader("🐧", "Updating Environment");
-        progress.setStatus("Applying environment migrations...", "#3B82F6");
-        LinearLayout root = new LinearLayout(this);
-        root.setBackgroundColor(Color.parseColor("#121212"));
-        root.setGravity(android.view.Gravity.CENTER);
-        root.setPadding(70, 70, 70, 70);
-        root.setFitsSystemWindows(true);
-        root.addView(progress, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        setContentView(root);
-        final com.vibestudio.app.env.EnvironmentUpgrader upgrader = new com.vibestudio.app.env.EnvironmentUpgrader(this, mDbHelper,
-                new com.vibestudio.app.env.EnvironmentInstaller.Listener() {
-                    public void onLog(String line) { progress.appendLog(line); }
-                    public void onStatus(String message, String colorHex) { progress.setStatus(message, colorHex); }
-                });
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    upgrader.upgrade();
-                    progress.setStatus("Environment updated!", "#10B981");
-                    mHandler.post(new Runnable() { public void run() { navigateToMain(launchIntent); } });
-                } catch (final Exception e) {
-                    CrashHandler.getInstance().logError("OnboardingActivity", "Environment upgrade failed", e);
-                    progress.appendLog("[error] " + e.getMessage());
-                    progress.setStatus("Update error: " + e.getMessage() + " (tap to continue, will retry on next start)", "#EF4444");
-                    mHandler.post(new Runnable() {
-                        public void run() {
-                            progress.setOnClickListener(new View.OnClickListener() {
-                                public void onClick(View v) { navigateToMain(launchIntent); }
-                            });
-                        }
-                    });
-                }
-            }
-        }).start();
-    }
-
-
 
 
     @Override

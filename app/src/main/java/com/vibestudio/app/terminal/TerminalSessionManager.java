@@ -125,6 +125,19 @@ public class TerminalSessionManager {
     }
 
     /**
+     * proot links against libtalloc.so.2 but Android only extracts lib*.so, so expose it through a symlink dir on
+     * LD_LIBRARY_PATH. The target moves on every (re)install of the APK, hence it is recreated for every session.
+     */
+    public static File prepareProotShim(Context context) throws Exception {
+        File shim = new File(context.getApplicationContext().getFilesDir(), "proot-shim");
+        shim.mkdirs();
+        File talloc = new File(shim, "libtalloc.so.2");
+        talloc.delete();
+        Os.symlink(new File(context.getApplicationInfo().nativeLibraryDir, "libtalloc.so").getPath(), talloc.getPath());
+        return shim;
+    }
+
+    /**
      * Creates a PTY session. When {@code logLabel} is not null the session is a managed (programmatic) session:
      * a {@link SessionLogger} with that label records its stdin/stdout so it can be read in the Log Viewer,
      * and the interactive helpers (readline editing, the {@code edit <file>} hook) are disabled.
@@ -138,63 +151,39 @@ public class TerminalSessionManager {
 
         try {
             File filesDir = context.getApplicationContext().getFilesDir();
-            File usrDir = new File(filesDir, "usr");
             File homeDir = new File(filesDir, "home");
             if (!homeDir.exists()) homeDir.mkdirs();
 
-            String[] execDirs = new String[]{"bin", "libexec", "lib/apt/methods", "lib/apt/solvers", "lib/apt/planners"};
-            for (String execDirName : execDirs) {
-                File dir = new File(usrDir, execDirName);
-                if (dir.exists()) {
-                    File[] files = dir.listFiles();
-                    if (files != null) {
-                        for (File f : files) {
-                            try { Os.chmod(f.getAbsolutePath(), 0755); } catch (Throwable ignored) {}
-                        }
-                    }
-                }
-            }
-
-            File pkgScript = new File(usrDir, "bin/pkg");
-            if (pkgScript.exists()) {
-                try { Os.chmod(pkgScript.getAbsolutePath(), 0755); } catch (Throwable ignored) {}
-                try {
-                    byte[] pkgBytes = Files.readAllBytes(pkgScript.toPath());
-                    String content = new String(pkgBytes, StandardCharsets.UTF_8);
-                    if (content.contains("/data/data/com.termux/files/usr")) {
-                        content = content.replace("/data/data/com.termux/files/usr", usrDir.getAbsolutePath());
-                        Files.write(pkgScript.toPath(), content.getBytes(StandardCharsets.UTF_8));
-                    }
-                } catch (Throwable ignored) {}
-            }
-
-            File bashFile = new File(usrDir, "bin/bash");
-            String shellPath = bashFile.exists() ? bashFile.getAbsolutePath() : "/system/bin/sh";
-
-            String[] envVars = new String[]{
-                    "PREFIX=" + usrDir.getAbsolutePath(),
-                    "HOME=" + homeDir.getAbsolutePath(),
-                    "PATH=" + new File(usrDir, "bin").getAbsolutePath() + ":" + new File(usrDir, "bin/applets").getAbsolutePath() + ":/system/bin:/system/xbin",
-                    "LD_LIBRARY_PATH=" + new File(usrDir, "lib").getAbsolutePath(),
-                    "LD_PRELOAD=" + new File(usrDir, "lib/libtermux-exec.so").getAbsolutePath(),
-                    "TMPDIR=" + new File(usrDir, "tmp").getAbsolutePath(),
-                    "TERM=xterm-256color",
-                    "LANG=en_US.UTF-8",
-                    "GIT_TERMINAL_PROMPT=0",
-                    "GIT_SSH_COMMAND=ssh -o StrictHostKeyChecking=no",
-                    "GIT_EDITOR=true",
-                    "GIT_MERGE_AUTOEDIT=no",
-                    "GIT_SEQUENCE_EDITOR=true",
-                    "APT_CONFIG=" + new File(usrDir, "etc/apt/apt.conf").getAbsolutePath(),
-                    "DPKG_ADMINDIR=" + new File(usrDir, "var/lib/dpkg").getAbsolutePath(),
-                    "TERMUX_APP_PACKAGE_MANAGER=apt",
-                    "TERMUX_MAIN_PACKAGE_FORMAT=debian",
-                    "TERMUX_PKG_NO_MIRROR_SELECT=1"
-            };
-
+            // Debian rootfs under proot: every PTY runs inside the guest.
+            File debianFs = new File(filesDir, "debian-fs");
             String cwd = (initialCwd != null && new File(initialCwd).isDirectory()) ? initialCwd : homeDir.getAbsolutePath();
             boolean managed = logLabel != null;
-            String[] args = bashFile.exists() ? new String[]{"-bash"} : new String[]{shellPath};
+            String libDir = context.getApplicationInfo().nativeLibraryDir;
+            File tmpDir = new File(filesDir, "tmp");
+            tmpDir.mkdirs();
+            File shimDir = prepareProotShim(context);
+            File prootTmp = new File(filesDir, "proot-tmp");
+            prootTmp.mkdirs();
+            String shellPath = new File(libDir, "libproot.so").getAbsolutePath();
+            String[] args = new String[]{"-0", "--link2symlink", "-r", debianFs.getAbsolutePath(),
+                    "-b", "/dev", "-b", "/proc", "-b", "/sys",
+                    "-b", homeDir.getAbsolutePath() + ":" + homeDir.getAbsolutePath(),
+                    "-b", tmpDir.getAbsolutePath() + ":/tmp",
+                    "-w", cwd,
+                    "/usr/bin/env", "-i",
+                    "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + homeDir.getAbsolutePath(), "USER=dev", "LOGNAME=dev",
+                    "TMPDIR=/tmp", "TERM=xterm-256color", "LANG=C.UTF-8",
+
+                    "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o StrictHostKeyChecking=no",
+                    "GIT_EDITOR=true", "GIT_MERGE_AUTOEDIT=no", "GIT_SEQUENCE_EDITOR=true",
+                    "/bin/su", "-m", "-s", "/bin/bash", "dev", "--", "-l"};
+            String[] envVars = new String[]{
+                    "LD_LIBRARY_PATH=" + shimDir.getAbsolutePath() + ":" + libDir,
+                    "PROOT_LOADER=" + new File(libDir, "libprootloader.so").getAbsolutePath(),
+                    "PROOT_TMP_DIR=" + prootTmp.getAbsolutePath()
+            };
+
+
 
             TerminalSessionClient sessionClient = new TerminalSessionClient() {
                 @Override

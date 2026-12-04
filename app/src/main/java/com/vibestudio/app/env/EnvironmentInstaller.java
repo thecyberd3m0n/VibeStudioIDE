@@ -1,64 +1,11 @@
 package com.vibestudio.app.env;
 
-import com.vibestudio.app.R;
 import com.vibestudio.app.db.DatabaseHelper;
-import com.vibestudio.app.logging.CrashHandler;
-import com.vibestudio.app.service.LogViewerService;
-import com.vibestudio.app.fragments.*;
-import com.vibestudio.app.git.GitManager;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
-import android.text.InputType;
-import android.widget.EditText;
-import com.libtermux.LibTermux;
-import com.libtermux.TermuxConfig;
-import com.libtermux.LogLevel;
-import com.libtermux.bootstrap.InstallState;
-import android.widget.Toast;
-import com.vibestudio.app.util.IntentUtils;
-import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.Intent;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
-import android.system.Os;
-import android.util.Log;
-import android.view.View;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-import java.io.BufferedReader;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
-import java.io.FileReader;
-import java.io.FileWriter;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.util.ArrayList;
-import java.util.List;
-import kotlin.Unit;
-import kotlin.coroutines.Continuation;
-import kotlinx.coroutines.BuildersKt;
-import kotlinx.coroutines.Dispatchers;
-import kotlinx.coroutines.flow.Flow;
-import kotlinx.coroutines.flow.FlowCollector;
-import android.content.Context;
-import java.io.File;
 
-/** Installs/repairs the Termux-like environment (extracted from OnboardingActivity step 2). No UI dependencies. */
+/** Installs the Debian rootfs (run under proot) used by all terminal sessions. No UI dependencies. */
 public class EnvironmentInstaller {
     public interface Listener { void onLog(String line); void onStatus(String message, String colorHex); }
 
@@ -74,6 +21,8 @@ public class EnvironmentInstaller {
     }
 
     private void appendLog(String s) { if (listener != null) listener.onLog(s); }
+
+
     private void setStatusMessage(String m, String c) { if (listener != null) listener.onStatus(m, c); }
     private android.content.res.AssetManager getAssets() { return ctx.getAssets(); }
     private File getFilesDir() { return ctx.getFilesDir(); }
@@ -81,657 +30,156 @@ public class EnvironmentInstaller {
     private String getPackageName() { return ctx.getPackageName(); }
     private Context getApplicationContext() { return ctx; }
 
-    /** Full install: bootstrap download/extract, path fixes, bootstrap script, config deploy, DB flags. */
-    public void install() throws Exception {
-
-                    File filesDir = getFilesDir();
-                    File usrDir = new File(filesDir, "usr");
-                    File homeDir = new File(filesDir, "home");
-                    File usrBin = new File(usrDir, "bin");
-                    File bashFile = new File(usrBin, "bash");
-                    File pkgFile = new File(usrBin, "pkg");
-
-                    appendLog("[libtermux] Preparing APT environment structure...");
-                    setupAptEnvironment(usrDir);
-                    File aptConfFile = new File(usrDir, "etc/apt/apt.conf");
-
-                    TermuxConfig config = TermuxConfig.Companion.builder()
-                            .autoInstall(true)
-                            .logLevel(LogLevel.DEBUG)
-                            .addEnv("TERMUX_APP_PACKAGE_MANAGER", "apt")
-                            .addEnv("TERMUX_MAIN_PACKAGE_FORMAT", "debian")
-                            .addEnv("TERMUX_PKG_NO_MIRROR_SELECT", "1")
-                            .addEnv("APT_CONFIG", aptConfFile.getAbsolutePath())
-                            .build();
-
-                    LibTermux libTermux = LibTermux.Companion.init(getApplicationContext(), config);
-
-                    boolean isInstalled = libTermux.isInstalled();
-                    boolean binariesExist = usrBin.exists() && bashFile.exists() && pkgFile.exists();
-
-                    appendLog("[libtermux] Initializing installation (isInstalled=" + isInstalled + ", binariesExist=" + binariesExist + ")...");
-                    boolean forceReinstall = !binariesExist;
-                    Flow<InstallState> flow = libTermux.install(forceReinstall);
-
-                    final boolean[] dlStarted = new boolean[]{false};
-                    final boolean[] dlDone = new boolean[]{false};
-                    final boolean[] extStarted = new boolean[]{false};
-                    final boolean[] extDone = new boolean[]{false};
-
-                    BuildersKt.runBlocking(
-                        Dispatchers.getIO(),
-                        (scope, continuation) -> flow.collect(new FlowCollector<InstallState>() {
-                            @Nullable
-                            @Override
-                            public Object emit(InstallState state, @NonNull Continuation<? super Unit> $completion) {
-                                if (state instanceof InstallState.Downloading) {
-                                    if (!dlStarted[0]) {
-                                        dlStarted[0] = true;
-                                        appendLog("[libtermux] Downloading bootstrap...");
-                                        setStatusMessage("Downloading bootstrap...", "#3B82F6");
-                                    }
-                                } else if (state instanceof InstallState.Extracting) {
-                                    if (!dlDone[0]) {
-                                        dlDone[0] = true;
-                                        appendLog("[libtermux] Downloading bootstrap done");
-                                    }
-                                    if (!extStarted[0]) {
-                                        extStarted[0] = true;
-                                        appendLog("[libtermux] Extracting bootstrap...");
-                                        setStatusMessage("Extracting bootstrap...", "#3B82F6");
-                                    }
-                                } else if (state instanceof InstallState.ProcessingSymlinks ||
-                                           state instanceof InstallState.SettingPermissions ||
-                                           state instanceof InstallState.Verifying ||
-                                           state instanceof InstallState.Completed) {
-                                    if (!dlDone[0]) {
-                                        dlDone[0] = true;
-                                        appendLog("[libtermux] Downloading bootstrap done");
-                                    }
-                                    if (!extDone[0]) {
-                                        extDone[0] = true;
-                                        appendLog("[libtermux] Extracting bootstrap done");
-                                    }
-                                    if (state instanceof InstallState.Completed) {
-                                        appendLog("[libtermux] Bootstrap extraction completed.");
-                                    }
-                                } else if (state instanceof InstallState.Failed) {
-                                    InstallState.Failed f = (InstallState.Failed) state;
-                                    appendLog("[error] Bootstrap installation failed: " + f.getError());
-                                    throw new RuntimeException("Bootstrap installation failed: " + f.getError());
-                                }
-                                return Unit.INSTANCE;
-                            }
-                        }, continuation)
-                    );
-
-                    appendLog("[libtermux] Overriding Termux hardcoded paths...");
-                    overrideSTermuxPaths(usrDir, homeDir);
-                    setupSymlinksAndPermissions(usrDir);
-                    fixPermissionsRecursively(usrDir);
-                    runBootstrapScript(usrDir, homeDir, aptConfFile);
-
-                    File secondStageDir = new File(usrDir, "etc/termux/termux-bootstrap/second-stage");
-                    secondStageDir.mkdirs();
-                    File secondStageScript = new File(secondStageDir, "termux-bootstrap-second-stage.sh");
-                    try {
-                        FileWriter writer = new FileWriter(secondStageScript);
-                        writer.write("#!/system/bin/sh\nexit 0\n");
-                        writer.close();
-                        Os.chmod(secondStageScript.getAbsolutePath(), 0755);
-                    } catch (Throwable ignored) {}
-
-                    File profileDBootstrap = new File(usrDir, "etc/profile.d/termux-bootstrap.sh");
-                    if (profileDBootstrap.exists()) {
-                        profileDBootstrap.delete();
-                    }
-
-                    // Deploy environment configuration files from app assets
-                    appendLog("[libtermux] Deploying termux-etc configuration files from assets...");
-                    deployAssetDirectory("termux-etc", new File(usrDir, "etc"));
-                    deployAssetDirectory("termux-bin", new File(usrDir, "bin"));
-                    new File(usrDir, "bin/edit").setExecutable(true, false);
-
-                    appendLog("[libtermux] Storing LibTermux settings in database...");
-                    mDbHelper.setSetting("env_prefix", usrDir.getAbsolutePath());
-                    mDbHelper.setSetting("env_home", homeDir.getAbsolutePath());
-                    mDbHelper.setSetting("env_shell", bashFile.getAbsolutePath());
-                    mDbHelper.setEnvInitialized(true);
-                    EnvironmentUpgrader.writeVersion(ctx, EnvironmentUpgrader.currentVersion(ctx));
-
-                    appendLog("[libtermux] LibTermux Environment setup complete!");
+    private static String[] debianEnv(File shim, File libDir, File tmp) {
+        return new String[]{"LD_LIBRARY_PATH=" + shim + ":" + libDir, "PROOT_LOADER=" + new File(libDir, "libprootloader.so"), "PROOT_TMP_DIR=" + tmp};
     }
 
-    private void deployAssetDirectory(String assetSubDir, File targetDir) {
-        if (!targetDir.exists()) {
-            targetDir.mkdirs();
-        }
-        try {
-            String[] list = getAssets().list(assetSubDir);
-            if (list != null) {
-                for (String fileName : list) {
-                    File outFile = new File(targetDir, fileName);
-                    try (InputStream in = getAssets().open(assetSubDir + "/" + fileName);
-                         FileOutputStream out = new FileOutputStream(outFile)) {
-                        byte[] buffer = new byte[8192];
-                        int read;
-                        while ((read = in.read(buffer)) != -1) {
-                            out.write(buffer, 0, read);
+    /** Stream-download and extract the Debian rootfs tar.gz (GNU/pax tar subset). */
+    private void downloadDebianRootfs(File dest) throws Exception {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(
+                "https://github.com/debuerreotype/docker-debian-artifacts/raw/dist-arm64v8/bookworm/oci/blobs/rootfs.tar.gz").openConnection();
+        c.setInstanceFollowRedirects(true);
+        dest.mkdirs();
+        String canon = dest.getCanonicalPath();
+        int files = 0, links = 0;
+        try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(new java.util.zip.GZIPInputStream(c.getInputStream()), 1 << 16))) {
+            byte[] h = new byte[512];
+            String longName = null, longLink = null;
+            while (true) {
+                try { in.readFully(h); } catch (java.io.EOFException e) { break; }
+                if (h[0] == 0) continue;
+                String name = tarStr(h, 0, 100);
+                String pre = tarStr(h, 345, 155);
+                if (!pre.isEmpty()) name = pre + "/" + name;
+                long size = Long.parseLong(tarStr(h, 124, 12).trim().isEmpty() ? "0" : tarStr(h, 124, 12).trim(), 8);
+                int mode = Integer.parseInt(tarStr(h, 100, 8).trim().isEmpty() ? "644" : tarStr(h, 100, 8).trim(), 8);
+                char type = (char) h[156];
+                String link = tarStr(h, 157, 100);
+                long pad = (512 - size % 512) % 512;
+                if (type == 'L' || type == 'K' || type == 'x' || type == 'g') {
+                    byte[] d = new byte[(int) size];
+                    in.readFully(d);
+                    in.skipBytes((int) pad);
+                    String t = new String(d, "UTF-8");
+                    if (type == 'L') longName = t.trim().replace("\0", "");
+                    else if (type == 'K') longLink = t.trim().replace("\0", "");
+                    else if (type == 'x') {
+                        for (String line : t.split("\n")) {
+                            int sp = line.indexOf(' '), eq = line.indexOf('=');
+                            if (sp < 0 || eq < 0) continue;
+                            String k = line.substring(sp + 1, eq), v = line.substring(eq + 1);
+                            if (k.equals("path")) longName = v; else if (k.equals("linkpath")) longLink = v;
                         }
-                    }
-                }
-            }
-        } catch (Throwable t) {
-            appendLog("[warning] Failed to deploy asset directory " + assetSubDir + ": " + t.getMessage());
-        }
-    }
-
-                private void overrideSTermuxPaths(File usrDir, File homeDir) {
-        if (usrDir == null || !usrDir.exists() || !usrDir.isDirectory()) return;
-
-        // 1. Create symlinks /u -> usrDir and /h -> homeDir across all candidate app directories
-        List<File> targetDirs = new ArrayList<>();
-        try { targetDirs.add(getDataDir()); } catch (Throwable ignored) {}
-        targetDirs.add(new File("/data/data/" + getPackageName()));
-        targetDirs.add(new File("/data/user/0/" + getPackageName()));
-        if (usrDir.getParentFile() != null) {
-            targetDirs.add(usrDir.getParentFile());
-            if (usrDir.getParentFile().getParentFile() != null) {
-                targetDirs.add(usrDir.getParentFile().getParentFile());
-            }
-        }
-
-        for (File dir : targetDirs) {
-            if (dir == null) continue;
-            if (!dir.exists()) { try { dir.mkdirs(); } catch (Throwable ignored) {} }
-            File uLink = new File(dir, "u");
-            File hLink = new File(dir, "h");
-            try { Os.remove(uLink.getAbsolutePath()); } catch (Throwable ignored) {}
-            try { Os.remove(hLink.getAbsolutePath()); } catch (Throwable ignored) {}
-            try { Os.symlink(usrDir.getAbsolutePath(), uLink.getAbsolutePath()); } catch (Throwable ignored) {}
-            try {
-                if (homeDir != null) {
-                    Os.symlink(homeDir.getAbsolutePath(), hLink.getAbsolutePath());
-                }
-            } catch (Throwable ignored) {}
-        }
-        appendLog("[libtermux] Created symlinks pointing to " + usrDir.getAbsolutePath());
-
-        byte[] defaultUsrBytes = "/data/data/com.termux/files/usr".getBytes(StandardCharsets.UTF_8); // 31 bytes
-        byte[] targetUsrBytes  = ("/data/data/" + getPackageName() + "/u").getBytes(StandardCharsets.UTF_8);   // 31 bytes
-
-        byte[] defaultHomeBytes = "/data/data/com.termux/files/home".getBytes(StandardCharsets.UTF_8); // 32 bytes
-        byte[] targetHomeBytes  = ("/data/data/" + getPackageName() + "/h\0").getBytes(StandardCharsets.UTF_8);  // 32 bytes (with trailing nul)
-
-        int count = processDirectoryForTermuxPaths(usrDir, defaultUsrBytes, targetUsrBytes, defaultHomeBytes, targetHomeBytes, 0);
-        LogViewerService.getInstance().i(TAG, "overrideSTermuxPaths completed. Overrode hardcoded termux paths in " + count + " files.");
-
-        setupAptEnvironment(usrDir);
-    }
-
-    private void setupAptEnvironment(File usrDir) {
-        try {
-            File dpkgDir = new File(usrDir, "var/lib/dpkg");
-            if (!dpkgDir.exists()) dpkgDir.mkdirs();
-
-            new File(dpkgDir, "updates").mkdirs();
-            new File(dpkgDir, "info").mkdirs();
-            new File(dpkgDir, "triggers").mkdirs();
-            new File(dpkgDir, "alternatives").mkdirs();
-
-            File statusFile = new File(dpkgDir, "status");
-            if (!statusFile.exists()) {
-                statusFile.createNewFile();
-            }
-
-            File availableFile = new File(dpkgDir, "available");
-            if (!availableFile.exists()) {
-                availableFile.createNewFile();
-            }
-
-            File aptListsDir = new File(usrDir, "var/lib/apt/lists/partial");
-            if (!aptListsDir.exists()) aptListsDir.mkdirs();
-
-            File aptArchivesDir = new File(usrDir, "var/cache/apt/archives/partial");
-            if (!aptArchivesDir.exists()) aptArchivesDir.mkdirs();
-
-            File aptLogDir = new File(usrDir, "var/log/apt");
-            if (!aptLogDir.exists()) aptLogDir.mkdirs();
-
-            File dpkgEtcDir = new File(usrDir, "etc/dpkg/dpkg.cfg.d");
-            if (!dpkgEtcDir.exists()) dpkgEtcDir.mkdirs();
-            File dpkgCfgFile = new File(usrDir, "etc/dpkg/dpkg.cfg");
-            String dpkgCfgContent = "force-script-chrootless\n" +
-                    "force-unsafe-io\n" +
-                    "force-confdef\n" +
-                    "force-confold\n";
-            try {
-                Files.write(dpkgCfgFile.toPath(), dpkgCfgContent.getBytes(StandardCharsets.UTF_8));
-            } catch (Exception ignored) {}
-
-            File aptEtcDir = new File(usrDir, "etc/apt");
-            if (!aptEtcDir.exists()) aptEtcDir.mkdirs();
-
-            new File(aptEtcDir, "apt.conf.d").mkdirs();
-            new File(aptEtcDir, "preferences.d").mkdirs();
-            new File(aptEtcDir, "sources.list.d").mkdirs();
-            new File(aptEtcDir, "trusted.gpg.d").mkdirs();
-
-            File aptConfFile = new File(aptEtcDir, "apt.conf");
-            String aptConfContent = "Dir \"" + usrDir.getAbsolutePath() + "\";\n" +
-                    "Dir::State \"" + new File(usrDir, "var/lib/apt").getAbsolutePath() + "\";\n" +
-                    "Dir::State::status \"" + statusFile.getAbsolutePath() + "\";\n" +
-                    "Dir::Cache \"" + new File(usrDir, "var/cache/apt").getAbsolutePath() + "\";\n" +
-                    "Dir::Etc \"" + aptEtcDir.getAbsolutePath() + "\";\n" +
-                    "Dir::Log \"" + aptLogDir.getAbsolutePath() + "\";\n" +
-                    "Dir::Bin::methods \"" + new File(usrDir, "lib/apt/methods").getAbsolutePath() + "\";\n" +
-                    "Dir::Bin::solvers \"" + new File(usrDir, "lib/apt/solvers").getAbsolutePath() + "\";\n" +
-                    "Dir::Bin::solvers:: \"" + new File(usrDir, "lib/apt/solvers").getAbsolutePath() + "\";\n" +
-                    "Dir::Bin::planners \"" + new File(usrDir, "lib/apt/planners").getAbsolutePath() + "\";\n" +
-                    "Dir::Bin::planners:: \"" + new File(usrDir, "lib/apt/planners").getAbsolutePath() + "\";\n" +
-                    "Dir::Bin::dpkg \"" + new File(usrDir, "bin/dpkg").getAbsolutePath() + "\";\n" +
-                    "Dir::Bin::gzip \"" + new File(usrDir, "bin/gzip").getAbsolutePath() + "\";\n" +
-                    "Dir::Bin::bzip2 \"" + new File(usrDir, "bin/bzip2").getAbsolutePath() + "\";\n" +
-                    "Dir::Bin::xz \"" + new File(usrDir, "bin/xz").getAbsolutePath() + "\";\n" +
-                    "Dir::Bin::lz4 \"" + new File(usrDir, "bin/lz4").getAbsolutePath() + "\";\n" +
-                    "Dir::Bin::zstd \"" + new File(usrDir, "bin/zstd").getAbsolutePath() + "\";\n" +
-                    "Dir::Bin::lzma \"" + new File(usrDir, "bin/xz").getAbsolutePath() + "\";\n" +
-                    "Dir::Bin::apt-key \"" + new File(usrDir, "bin/apt-key").getAbsolutePath() + "\";\n" +
-                    "Dir::Bin::gpg \"" + new File(usrDir, "bin/gpg").getAbsolutePath() + "\";\n" +
-                    "Dir::Bin::gpgv \"" + new File(usrDir, "bin/gpgv").getAbsolutePath() + "\";\n" +
-                    "DPKG::Options { \"--root=" + usrDir.getAbsolutePath() + "\"; \"--admindir=" + dpkgDir.getAbsolutePath() + "\"; \"--force-script-chrootless\"; \"--force-unsafe-io\"; \"--force-confdef\"; \"--force-confold\"; };\n" +
-                    "APT::System \"Debian dpkg interface\";\n" +
-                    "APT::Get::AllowUnauthenticated \"false\";\n" +
-                    "Acquire::AllowInsecureRepositories \"false\";\n" +
-                    "Acquire::AllowDowngradeToInsecureRepositories \"false\";\n" +
-                    "Acquire::https::Verify-Peer \"true\";\n" +
-                    "Acquire::https::Verify-Host \"true\";\n" +
-                    "Acquire::https::CaInfo \"" + new File(usrDir, "etc/tls/cert.pem").getAbsolutePath() + "\";\n";
-
-
-
-            Files.write(aptConfFile.toPath(), aptConfContent.getBytes(StandardCharsets.UTF_8));
-            LogViewerService.getInstance().i(TAG, "Configured apt.conf at " + aptConfFile.getAbsolutePath());
-
-            setupDefaultMirrors(usrDir);
-        } catch (Exception e) {
-            LogViewerService.getInstance().w(TAG, "Failed to setup APT environment", e);
-            throw new RuntimeException("Failed to setup APT environment", e);
-        }
-    }
-
-    private int processDirectoryForTermuxPaths(File dir, byte[] matchUsr, byte[] replaceUsr, byte[] matchHome, byte[] replaceHome, int depth) {
-        if (depth > 8 || dir == null) return 0;
-        File[] files = dir.listFiles();
-        if (files == null) return 0;
-
-        int count = 0;
-        for (File file : files) {
-            try {
-                if (Files.isSymbolicLink(file.toPath())) {
-                    Path targetPath = Files.readSymbolicLink(file.toPath());
-                    String targetStr = targetPath.toString();
-                    boolean modified = false;
-                    String defaultUsrStr = new String(matchUsr, StandardCharsets.UTF_8);
-                    String targetUsrStr = new String(replaceUsr, StandardCharsets.UTF_8);
-                    if (targetStr.contains(defaultUsrStr)) {
-                        targetStr = targetStr.replace(defaultUsrStr, targetUsrStr);
-                        modified = true;
-                    }
-                    if (modified) {
-                        Files.delete(file.toPath());
-                        Files.createSymbolicLink(file.toPath(), Paths.get(targetStr));
-                        count++;
                     }
                     continue;
                 }
-            } catch (Exception e) {
-                continue;
-            }
-
-            if (file.isDirectory()) {
-                count += processDirectoryForTermuxPaths(file, matchUsr, replaceUsr, matchHome, replaceHome, depth + 1);
-            } else if (file.isFile() && file.canRead() && file.length() > 0 && file.length() < 10 * 1024 * 1024) {
-                try {
-                    byte[] bytes = Files.readAllBytes(file.toPath());
-                    boolean modifiedUsr = replaceByteSequenceInPlace(bytes, matchUsr, replaceUsr);
-                    boolean modifiedHome = replaceByteSequenceInPlace(bytes, matchHome, replaceHome);
-
-                    if (modifiedUsr || modifiedHome) {
-                        Files.write(file.toPath(), bytes);
-                        if (file.getParentFile() != null) {
-                            String parentName = file.getParentFile().getName();
-                            if ("bin".equals(parentName) || "libexec".equals(parentName)) {
-                                try { Os.chmod(file.getAbsolutePath(), 0755); } catch (Throwable ignored) {}
-                            }
-                        }
-                        count++;
-                    }
-                } catch (Exception e) {
-                    LogViewerService.getInstance().w(TAG, "Failed to process path for " + file.getName(), e);
-                }
-            }
-        }
-        return count;
-    }
-
-    private boolean replaceByteSequenceInPlace(byte[] src, byte[] match, byte[] replace) {
-        if (src == null || match == null || replace == null || match.length != replace.length || src.length < match.length) {
-            return false;
-        }
-        boolean modified = false;
-        int maxIndex = src.length - match.length;
-        for (int i = 0; i <= maxIndex; i++) {
-            boolean isMatch = true;
-            for (int j = 0; j < match.length; j++) {
-                if (src[i + j] != match[j]) {
-                    isMatch = false;
-                    break;
-                }
-            }
-            if (isMatch) {
-                for (int j = 0; j < replace.length; j++) {
-                    src[i + j] = replace[j];
-                }
-                i += match.length - 1;
-                modified = true;
-            }
-        }
-        return modified;
-    }
-
-    private void runBootstrapScript(File usrDir, File homeDir, File aptConfFile) throws Exception {
-        runAssetScript("vibestudio-bootstrap.sh", usrDir, homeDir, aptConfFile);
-    }
-
-    /** Copies the apt repository signing key from assets to $PREFIX/etc/apt/keyrings. */
-    public void installKeyring(File usrDir) throws Exception {
-        File keyringDir = new File(usrDir, "etc/apt/keyrings");
-        keyringDir.mkdirs();
-        try (InputStream kin = getAssets().open("vibestudio-packages.gpg");
-             FileOutputStream kout = new FileOutputStream(new File(keyringDir, "vibestudio-packages.gpg"))) {
-            byte[] kbuf = new byte[1024]; int kr;
-            while ((kr = kin.read(kbuf)) != -1) { kout.write(kbuf, 0, kr); }
-        }
-    }
-
-    /** Deploys a shell script from assets into $PREFIX/tmp and runs it with the environment prefix. Throws on non-zero exit. */
-    public void runAssetScript(String assetName, File usrDir, File homeDir, File aptConfFile) throws Exception {
-        appendLog("[libtermux] Deploying and running " + assetName + "...");
-        File scriptFile = new File(usrDir, "tmp/" + new File(assetName).getName());
-        if (scriptFile.getParentFile() != null) { scriptFile.getParentFile().mkdirs(); }
-        byte[] scriptBytes = null;
-        try (InputStream in = getAssets().open(assetName)) {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            byte[] buffer = new byte[1024]; int read;
-            while ((read = in.read(buffer)) != -1) { baos.write(buffer, 0, read); }
-            scriptBytes = baos.toByteArray();
-        } catch (FileNotFoundException fnfe) {
-            appendLog("[warning] Asset " + assetName + " not found, using default script...");
-            scriptBytes = "#!/system/bin/sh\nset -x\n".getBytes(StandardCharsets.UTF_8);
-        }
-        try (FileOutputStream out = new FileOutputStream(scriptFile)) { out.write(scriptBytes); }
-        try { Os.chmod(scriptFile.getAbsolutePath(), 0755); } catch (Throwable ignored) {}
-        installKeyring(usrDir);
-        File shBin = new File(usrDir, "bin/sh");
-        String shellPath = shBin.exists() ? shBin.getAbsolutePath() : "/system/bin/sh";
-        ProcessBuilder pb = new ProcessBuilder(shellPath, scriptFile.getAbsolutePath());
-        pb.environment().put("PREFIX", usrDir.getAbsolutePath());
-        pb.environment().put("HOME", homeDir.getAbsolutePath());
-        pb.environment().put("PATH", new File(usrDir, "bin").getAbsolutePath() + ":" + new File(usrDir, "bin/applets").getAbsolutePath() + ":/system/bin:/system/xbin");
-        pb.environment().put("LD_LIBRARY_PATH", new File(usrDir, "lib").getAbsolutePath());
-        // termux-exec intercepts execve() so dpkg/apt maintainer scripts run on Android's no-exec app data.
-        pb.environment().put("LD_PRELOAD", new File(usrDir, "lib/libtermux-exec.so").getAbsolutePath());
-        pb.environment().put("TMPDIR", new File(usrDir, "tmp").getAbsolutePath());
-        pb.environment().put("TERM", "xterm-256color"); pb.environment().put("TERMUX_PKG_NO_MIRROR_SELECT", "true"); pb.environment().put("DPKG_ADMINDIR", new File(usrDir, "var/lib/dpkg").getAbsolutePath());
-        if (aptConfFile != null && aptConfFile.exists()) { pb.environment().put("APT_CONFIG", aptConfFile.getAbsolutePath()); }
-        pb.directory(usrDir); pb.redirectErrorStream(true);
-        Process process = pb.start();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-            String l; while ((l = reader.readLine()) != null) { appendLog(l); }
-        }
-        int exitCode = process.waitFor();
-        appendLog("[libtermux] " + assetName + " finished with exit code " + exitCode);
-        if (exitCode != 0) { throw new RuntimeException(assetName + " failed with exit code " + exitCode); }
-    }
-
-
-    private void setupSymlinksAndPermissions(File usrDir) {
-        if (usrDir == null || !usrDir.exists()) return;
-        File binDir = new File(usrDir, "bin");
-        if (!binDir.exists()) binDir.mkdirs();
-
-        // 1. Force executable permissions on binary directories FIRST
-        makeDirectoryExecutable(new File(usrDir, "bin"));
-        makeDirectoryExecutable(new File(usrDir, "libexec"));
-        makeDirectoryExecutable(new File(usrDir, "lib/apt/methods"));
-        makeDirectoryExecutable(new File(usrDir, "lib/apt/solvers"));
-        makeDirectoryExecutable(new File(usrDir, "lib/apt/planners"));
-
-        // Ensure compatibility symlinks so that dpkg --root=$PREFIX extracts packages directly into $PREFIX (bin, lib, etc.)
-        try {
-            File v1 = new File(usrDir, "data/data/" + getPackageName() + "/files");
-            if (!v1.exists()) v1.mkdirs();
-            File l1 = new File(v1, "usr");
-            if (!l1.exists()) Os.symlink(usrDir.getAbsolutePath(), l1.getAbsolutePath());
-
-            File v2 = new File(usrDir, "data/user/0/" + getPackageName() + "/files");
-            if (!v2.exists()) v2.mkdirs();
-            File l2 = new File(v2, "usr");
-            if (!l2.exists()) Os.symlink(usrDir.getAbsolutePath(), l2.getAbsolutePath());
-
-            File v3 = new File(usrDir, "data/data/com.termux/files");
-            if (!v3.exists()) v3.mkdirs();
-            File l3 = new File(v3, "usr");
-            if (!l3.exists()) Os.symlink(usrDir.getAbsolutePath(), l3.getAbsolutePath());
-        } catch (Throwable ignored) {}
-
-        // 2. Wrap dpkg binary to force --root and --admindir to VibeStudio prefix
-        File dpkgFile = new File(binDir, "dpkg");
-        File dpkgRealFile = new File(binDir, "dpkg.real");
-        if (dpkgFile.exists() && !dpkgRealFile.exists()) {
-            boolean isRegularFile = !Files.isSymbolicLink(dpkgFile.toPath());
-            if (isRegularFile) {
-                if (dpkgFile.renameTo(dpkgRealFile)) {
-                    try { Os.chmod(dpkgRealFile.getAbsolutePath(), 0755); } catch (Throwable ignored) {}
-                    String wrapperContent = "#!/system/bin/sh\n" +
-                            "PREFIX=\"${PREFIX:-" + usrDir.getAbsolutePath() + "}\"\n" +
-                            "exec \"$PREFIX/bin/dpkg.real\" --root=\"$PREFIX\" --admindir=\"$PREFIX/var/lib/dpkg\" --force-script-chrootless --force-unsafe-io \"$@\"\n";
-                    try (FileOutputStream out = new FileOutputStream(dpkgFile)) {
-                        out.write(wrapperContent.getBytes(StandardCharsets.UTF_8));
-                    } catch (Throwable ignored) {}
-                    try { Os.chmod(dpkgFile.getAbsolutePath(), 0755); } catch (Throwable ignored) {}
-                    appendLog("[libtermux] Created dpkg wrapper script pointing to --root=" + usrDir.getAbsolutePath());
-                }
-            }
-        }
-
-        // 3. Process SYMLINKS.txt if present
-        File symlinksFile = new File(usrDir, "SYMLINKS.txt");
-        if (symlinksFile.exists()) {
-            appendLog("[libtermux] Processing SYMLINKS.txt with POSIX symlink...");
-            try (BufferedReader reader = new BufferedReader(new FileReader(symlinksFile))) {
-                String line;
-                int count = 0;
-                while ((line = reader.readLine()) != null) {
-                    if (line.trim().isEmpty() || line.startsWith("#")) continue;
-                    String[] parts = line.split("←");
-                    if (parts.length == 2) {
-                        String target = parts[0].trim();
-                        String relPath = parts[1].trim();
-                        if (relPath.startsWith("./")) relPath = relPath.substring(2);
-
-                        if (target.startsWith("/data/data/com.termux/files/usr/")) {
-                            target = usrDir.getAbsolutePath() + "/" + target.substring("/data/data/com.termux/files/usr/".length());
-                        } else if (target.startsWith("/data/data/com.termux/files/usr")) {
-                            target = usrDir.getAbsolutePath() + target.substring("/data/data/com.termux/files/usr".length());
-                        }
-
-                        File linkFile = new File(usrDir, relPath);
-                        File parent = linkFile.getParentFile();
-                        if (parent != null && !parent.exists()) parent.mkdirs();
-
-                        try { Os.remove(linkFile.getAbsolutePath()); } catch (Throwable ignored) {}
-                        linkFile.delete();
-
-                        try {
-                            Os.symlink(target, linkFile.getAbsolutePath());
-                            try { Os.chmod(linkFile.getAbsolutePath(), 0755); } catch (Throwable ignored) {}
-                            count++;
-                        } catch (Throwable t) {
-                            Log.w("OnboardingActivity", "Failed symlink: " + linkFile + " -> " + target + ": " + t.getMessage());
+                if (longName != null) { name = longName; longName = null; }
+                if (longLink != null) { link = longLink; longLink = null; }
+                File f = new File(dest, name);
+                if (!f.getCanonicalPath().startsWith(canon)) { in.skipBytes((int) (size + pad)); continue; }
+                if (type == '5') {
+                    f.mkdirs();
+                    android.system.Os.chmod(f.getPath(), (mode & 0777) | 0700);
+                } else if (type == '2') {
+                    f.getParentFile().mkdirs();
+                    f.delete();
+                    android.system.Os.symlink(link, f.getPath());
+                    links++;
+                } else if (type == '1') {
+                    f.getParentFile().mkdirs();
+                    f.delete();
+                    java.nio.file.Files.copy(new File(dest, link).toPath(), f.toPath());
+                    android.system.Os.chmod(f.getPath(), (mode & 0777) | 0600);
+                } else if (type == '0' || type == 0) {
+                    f.getParentFile().mkdirs();
+                    f.delete();
+                    try (FileOutputStream out = new FileOutputStream(f)) {
+                        byte[] buf = new byte[1 << 16];
+                        for (long left = size; left > 0; ) {
+                            int n = in.read(buf, 0, (int) Math.min(buf.length, left));
+                            if (n < 0) throw new java.io.EOFException();
+                            out.write(buf, 0, n);
+                            left -= n;
                         }
                     }
+                    android.system.Os.chmod(f.getPath(), (mode & 0777) | 0600);
+                    files++;
+                    in.skipBytes((int) pad);
+                    continue;
                 }
-                appendLog("[libtermux] Created " + count + " symlinks from SYMLINKS.txt");
-            } catch (Throwable t) {
-                appendLog("[warning] Error reading SYMLINKS.txt: " + t.getMessage());
+                in.skipBytes((int) (size + pad));
             }
         }
-
-        // 4. Patch pkg script and guarantee all 6 required dpkg binaries are executable
-        File pkgScriptFile = new File(binDir, "pkg");
-        if (pkgScriptFile.exists()) {
-            try { Os.chmod(pkgScriptFile.getAbsolutePath(), 0755); } catch (Throwable ignored) {}
-            try {
-                byte[] pkgBytes = Files.readAllBytes(pkgScriptFile.toPath());
-                String content = new String(pkgBytes, StandardCharsets.UTF_8);
-                if (content.contains("/data/data/com.termux/files/usr")) {
-                    content = content.replace("/data/data/com.termux/files/usr", usrDir.getAbsolutePath());
-                    Files.write(pkgScriptFile.toPath(), content.getBytes(StandardCharsets.UTF_8));
-                }
-            } catch (Throwable ignored) {}
-        }
-
-        ensureExecutableTool(binDir, "sh", "dash", "bash");
-        ensureExecutableTool(binDir, "rm", "coreutils", "busybox");
-        ensureExecutableTool(binDir, "tar", "busybox", "coreutils");
-        ensureExecutableTool(binDir, "diff", "busybox", "coreutils");
-        ensureExecutableTool(binDir, "dpkg-deb", "dpkg.real", "dpkg", "busybox");
-        ensureExecutableTool(binDir, "start-stop-daemon", "dpkg.real", "dpkg", "busybox");
-
-        // 5. Ensure other common utility tools
-        String[] commonTools = new String[]{
-            "cat", "ls", "cp", "mv", "ln", "chmod", "mkdir", "echo", "touch", "chown", "shred"
-        };
-        for (String tool : commonTools) {
-            ensureExecutableTool(binDir, tool, "coreutils", "busybox");
-        }
-
-        // 6. Re-run permission check on executable directories
-        makeDirectoryExecutable(new File(usrDir, "bin"));
-        makeDirectoryExecutable(new File(usrDir, "libexec"));
-        makeDirectoryExecutable(new File(usrDir, "lib/apt/methods"));
-
-        // 7. Verify and log status of all 6 expected dpkg binaries
-        String[] required = new String[]{"sh", "rm", "tar", "diff", "dpkg-deb", "start-stop-daemon"};
-        for (String req : required) {
-            File reqFile = new File(binDir, req);
-            boolean exists = reqFile.exists();
-            boolean canExec = reqFile.canExecute();
-            appendLog("[libtermux] Binary check: bin/" + req + " (exists=" + exists + ", canExecute=" + canExec + ")");
-        }
+        appendLog("[debian] extracted " + files + " files, " + links + " symlinks");
     }
 
-    private boolean ensureExecutableTool(File binDir, String toolName, String... fallbackTargets) {
-        File toolFile = new File(binDir, toolName);
-        if (toolFile.exists()) {
-            try { Os.chmod(toolFile.getAbsolutePath(), 0755); } catch (Throwable ignored) {}
-        }
-        if (toolFile.exists() && toolFile.canExecute()) {
-            return true;
-        }
+    private static String tarStr(byte[] b, int off, int len) {
+        int e = off;
+        while (e < off + len && b[e] != 0) e++;
+        return new String(b, off, e - off, java.nio.charset.StandardCharsets.UTF_8);
+    }
 
-        try { Os.remove(toolFile.getAbsolutePath()); } catch (Throwable ignored) {}
-        toolFile.delete();
+    /** Runs a command through proot inside the Debian rootfs, streaming each output line to the install log. */
+    private int runInDebian(File libDir, File shim, File tmp, File deb, String script) throws Exception {
+        ProcessBuilder pb = new ProcessBuilder(new File(libDir, "libproot.so").getPath(), "-0", "--link2symlink", "-r", deb.getPath(),
+                "-b", "/dev", "-b", "/proc", "-b", "/sys", "-w", "/root",
+                "/usr/bin/env", "-i", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=/root", "TERM=dumb", "/bin/bash", "-c", script)
+                .redirectErrorStream(true);
+        for (String e : debianEnv(shim, libDir, tmp)) pb.environment().put(e.substring(0, e.indexOf('=')), e.substring(e.indexOf('=') + 1));
+        Process p = pb.start();
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()))) {
+            for (String l; (l = r.readLine()) != null; ) appendLog("[debian] " + l);
+        }
+        return p.waitFor();
+    }
 
-        for (String targetName : fallbackTargets) {
-            File targetFile = new File(binDir, targetName);
-            if (!targetFile.exists()) {
-                targetFile = new File(binDir.getParentFile(), targetName);
-            }
-            if (targetFile.exists()) {
-                try { Os.chmod(targetFile.getAbsolutePath(), 0755); } catch (Throwable ignored) {}
-                if (targetFile.canExecute()) {
-                    createSymlink(binDir, toolName, targetName);
-                    try { Os.chmod(toolFile.getAbsolutePath(), 0755); } catch (Throwable ignored) {}
-                    if (toolFile.exists() && toolFile.canExecute()) {
-                        appendLog("[libtermux] Fixed tool " + toolName + " -> " + targetName);
-                        return true;
+    /** Full install: downloads the Debian rootfs, installs git + ssh, marks the environment initialized. */
+    public void install() throws Exception {
+        File libDir = new File(ctx.getApplicationInfo().nativeLibraryDir);
+        File shim = com.vibestudio.app.terminal.TerminalSessionManager.prepareProotShim(ctx);
+File tmp = new File(getFilesDir(), "proot-tmp");
+        tmp.mkdirs();
+        File deb = new File(getFilesDir(), "debian-fs");
+        if (!new File(deb, "bin/bash").exists() && !new File(deb, "usr/bin/bash").exists()) {
+            appendLog("[debian] downloading Debian bookworm arm64 rootfs...");
+            downloadDebianRootfs(deb);
+        }
+        try (FileOutputStream rc = new FileOutputStream(new File(deb, "etc/resolv.conf"))) {
+            rc.write("nameserver 8.8.8.8\nnameserver 1.1.1.1\n".getBytes());
+        }
+        java.nio.file.Files.createDirectories(new File(deb, "root").toPath());
+        appendLog("[debian] running vibestudio-bootstrap.sh ...");
+        String script;
+        try (java.io.InputStream in = ctx.getAssets().open("vibestudio-bootstrap.sh")) {
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            for (int n; (n = in.read(buf)) > 0; ) bos.write(buf, 0, n);
+            script = bos.toString("UTF-8");
+        }
+        int rc = runInDebian(libDir, shim, tmp, deb, script);
+        if (rc != 0) throw new IllegalStateException("Debian setup failed, exit=" + rc);
+
+        // Legacy Termux prefix (files/usr) is dead weight once Debian works. Runs only after a successful install; $HOME is never touched.
+        File legacyUsr = new File(getFilesDir(), "usr");
+        if (legacyUsr.exists()) {
+            appendLog("[debian] removing legacy Termux prefix " + legacyUsr);
+            try {
+                java.nio.file.Files.walkFileTree(legacyUsr.toPath(), new java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                    @Override public java.nio.file.FileVisitResult visitFile(java.nio.file.Path p, java.nio.file.attribute.BasicFileAttributes a) throws java.io.IOException {
+                        java.nio.file.Files.delete(p); // symlinks are deleted, never followed
+                        return java.nio.file.FileVisitResult.CONTINUE;
                     }
-                }
-            }
-        }
-        return false;
-    }
-
-    private void makeDirectoryExecutable(File dir) {
-        if (dir == null || !dir.exists() || !dir.isDirectory()) return;
-        if (Files.isSymbolicLink(dir.toPath())) return;
-        File[] files = dir.listFiles();
-        if (files == null) return;
-        for (File f : files) {
-            try {
-                Os.chmod(f.getAbsolutePath(), 0755);
-            } catch (Throwable ignored) {}
-            if (!Files.isSymbolicLink(f.toPath()) && f.isDirectory()) {
-                makeDirectoryExecutable(f);
-            }
-        }
-    }
-
-    private void createSymlink(File dir, String symlinkName, String target) {
-        File linkFile = new File(dir, symlinkName);
-        try {
-            try { Os.remove(linkFile.getAbsolutePath()); } catch (Throwable ignored) {}
-            linkFile.delete();
-            Os.symlink(target, linkFile.getAbsolutePath());
-            Os.chmod(linkFile.getAbsolutePath(), 0755);
-        } catch (Throwable t) {
-            Log.w("OnboardingActivity", "Failed to create symlink " + symlinkName + " -> " + target + ": " + t.getMessage());
-        }
-    }
-
-    private void fixPermissionsRecursively(File file) {
-        if (file == null || !file.exists()) return;
-        try {
-            if (Files.isSymbolicLink(file.toPath())) {
-                return;
-            }
-            boolean isDir = file.isDirectory();
-            File parent = file.getParentFile();
-            String parentName = (parent != null) ? parent.getName() : "";
-            boolean isExecDir = "bin".equals(parentName) || "libexec".equals(parentName) || "applets".equals(parentName) || "methods".equals(parentName);
-            boolean isExec = isDir || isExecDir || file.canExecute();
-            try {
-                Os.chmod(file.getAbsolutePath(), isExec ? 0755 : 0644);
-            } catch (Throwable ignored) {}
-            if (isDir) {
-                File[] children = file.listFiles();
-                if (children != null) {
-                    for (File child : children) {
-                        fixPermissionsRecursively(child);
+                    @Override public java.nio.file.FileVisitResult postVisitDirectory(java.nio.file.Path d, java.io.IOException e) throws java.io.IOException {
+                        java.nio.file.Files.delete(d);
+                        return java.nio.file.FileVisitResult.CONTINUE;
                     }
-                }
+                });
+            } catch (java.io.IOException e) {
+                appendLog("[debian] WARNING: legacy prefix cleanup incomplete: " + e); // non-fatal, Debian is already installed
             }
-        } catch (Throwable ignored) {}
+
+        }
+        mDbHelper.setEnvInitialized(true);
     }
 
-    private void setupDefaultMirrors(File usrDir) {
-        try {
-            File chosenMirrors = new File(usrDir, "etc/termux/chosen_mirrors");
-            File defaultMirror = new File(usrDir, "etc/termux/mirrors/default");
-            if (defaultMirror.exists()) {
-                try {
-                    if (chosenMirrors.exists() || chosenMirrors.isAbsolute()) { chosenMirrors.delete(); }
-                    Os.symlink(defaultMirror.getAbsolutePath(), chosenMirrors.getAbsolutePath());
-                    LogViewerService.getInstance().i(TAG, "Linked chosen_mirrors to default mirror");
-                } catch (Throwable t) {
-                    LogViewerService.getInstance().w(TAG, "Failed to symlink chosen_mirrors", t);
-                }
-            }
-        } catch (Exception e) {
-            LogViewerService.getInstance().w(TAG, "Failed to setup default mirrors", e);
-        }
-    }
 }

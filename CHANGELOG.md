@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Changed
+- The Linux environment is now a Debian rootfs under proot only; the Termux bootstrap (bash/apt/dpkg), `EnvironmentUpgrader`, migrations and the `libtermux-android` submodule/Kotlin library were removed.
+
 ## [0.3.2]
 ### Added
 - Settings → About tab (also linked from Home): app version, architecture, author info and a "Report an issue" link to GitHub Issues.

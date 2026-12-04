@@ -25,7 +25,7 @@ android {
     defaultConfig {
         applicationId (project.findProperty("appId") ?: "com.vibestudio.app")
         minSdk 26
-        targetSdk 28
+        targetSdk 36
         versionCode 16
         versionName "0.3.2"
 
@@ -77,7 +77,6 @@ android {
         }
     }
     packagingOptions {
-        pickFirst 'lib/*/libtermux.so'
         jniLibs {
             useLegacyPackaging true
         }
@@ -85,10 +84,6 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
-    }
-    lint {
-        // targetSdk 28 is intentional (W^X exec restrictions on API 29+, see docs/PROOT_FOR_SDK_29.md)
-        disable 'ExpiredTargetSdkVersion'
     }
     testOptions {
         unitTests {
@@ -112,9 +107,6 @@ dependencies {
     implementation 'io.noties.markwon:ext-strikethrough:4.6.2'
     implementation 'io.noties.markwon:ext-tables:4.6.2'
 
-    implementation project(':core')
-    implementation project(':terminal-view')
-    implementation project(':bootstrap-arm64')
     
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.11.1'

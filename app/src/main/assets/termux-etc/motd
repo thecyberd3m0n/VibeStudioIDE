@@ -1,6 +1,0 @@
-Welcome to VibeStudio Terminal!
-
-Working with packages:
- - Search:  pkg search <query>
- - Install: pkg install <package>
- - Upgrade: pkg upgrade

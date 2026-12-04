@@ -1,5 +1,4 @@
 pluginManagement {
-    includeBuild("libtermux-android/build-logic")
     repositories {
         google()
         mavenCentral()
@@ -7,25 +6,5 @@ pluginManagement {
     }
 }
 
-dependencyResolutionManagement {
-    versionCatalogs {
-        libs {
-            from(files("libtermux-android/gradle/libs.versions.toml"))
-        }
-    }
-}
-
 rootProject.name = "VibeStudio"
 include ':app'
-// --- Add libtermux-android submodule modules as root projects to satisfy internal dependencies ---
-include ':core'
-project(':core').projectDir = file('libtermux-android/core')
-
-include ':terminal-view'
-project(':terminal-view').projectDir = file('libtermux-android/terminal-view')
-
-include ':bootstrap-arm64'
-project(':bootstrap-arm64').projectDir = file('libtermux-android/bootstrap-arm64')
-
-
-

@@ -70,7 +70,7 @@ mkdir -p compiled_res gen_r
 
 aapt2 compile --dir app/src/main/res -o compiled_res/ > /dev/null
 
-AAPT2_LINK_CMD="aapt2 link -o bin/app.unsigned.apk -I libs/android.jar --manifest app/src/main/AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 28 --version-code 1 --version-name 1.0 --replace-version --java gen_r --auto-add-overlay"
+AAPT2_LINK_CMD="aapt2 link -o bin/app.unsigned.apk -I libs/android.jar --manifest app/src/main/AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 36 --version-code 1 --version-name 1.0 --replace-version --java gen_r --auto-add-overlay"
 if [ -d "app/src/main/assets" ]; then
     AAPT2_LINK_CMD="$AAPT2_LINK_CMD -A app/src/main/assets"
 fi
@@ -81,7 +81,7 @@ fi
 $AAPT2_LINK_CMD compiled_res/*.flat
 
 # Build Classpath for app and test
-TEST_CLASSPATH="obj:libs/android.jar:libs/libtermux.jar"
+TEST_CLASSPATH="obj:libs/android.jar"
 for j in libs/deps/*.jar; do
     TEST_CLASSPATH="$TEST_CLASSPATH:$j"
 done
@@ -100,7 +100,7 @@ javac -source 1.8 -target 1.8 -d obj_test \
   $(find app/src/test/java -name "*.java")
 
 # Include assets, compiled apk, resources in test runtime classpath
-FULL_RUNTIME_CLASSPATH="obj_test:obj:bin/app.unsigned.apk:app/src/main/res:app/src/main:libs/android.jar:libs/libtermux.jar"
+FULL_RUNTIME_CLASSPATH="obj_test:obj:bin/app.unsigned.apk:app/src/main/res:app/src/main:libs/android.jar"
 for j in libs/deps/*.jar; do
     FULL_RUNTIME_CLASSPATH="$FULL_RUNTIME_CLASSPATH:$j"
 done

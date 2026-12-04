@@ -56,6 +56,8 @@ public class ChatSession {
     private final AiRouter mAiRouter;
     private WorkspaceChangesetTracker mChangesetTracker;
 
+    /** User's one-time answer to the sudo prompt; null until asked. */
+    private volatile Boolean mSudoAllowed;
     private String mLastToolName;
     private final AgentLoopController mAgentLoop = new AgentLoopController();
     private boolean mIsLoading = false;
@@ -578,6 +580,21 @@ public class ChatSession {
                 }
             }
         }
+        // 2b. sudo escalation: ask the user at most once per session, remember the answer.
+        if (java.util.regex.Pattern.compile("(^|[^\\w-])sudo(\\s|$)").matcher(args.toString().replace("\\n", " ")).find()) {
+            if (mSudoAllowed == null) {
+                mSudoAllowed = PermissionPromptManager.getInstance().promptSync(context, "⚠️ Superuser (sudo) Request",
+                        "The AI Agent wants to run commands with sudo (as root in the Debian environment). "
+                                + "Your answer applies to the rest of this chat session.\n\nAllow sudo?", "Allow sudo", () -> { });
+            }
+            if (!mSudoAllowed) {
+                recordBlockedToolCall(modelAuthor, turnCall, callText, toolName, args,
+                        "Error: The user denied sudo for this session. Do not use sudo; run as the current user.");
+                return StepResult.CONTINUE;
+            }
+        }
+
+
 
         String requestMsg = prep.getFormattedText() != null ? prep.getFormattedText().toString() : callText;
         LogViewerService.getInstance().i(TAG, "Executing tool call requested by AI: " + toolName + " | Args: " + args.toString());

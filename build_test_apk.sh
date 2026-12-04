@@ -52,7 +52,7 @@ aapt2 link -o bin/test.unsigned.apk \
   -I libs/android.jar \
   --manifest bin/TestAndroidManifest.xml \
   --min-sdk-version 26 \
-  --target-sdk-version 28 \
+  --target-sdk-version 36 \
   --version-code 1 \
   --version-name 1.0 \
   --java gen_test_r
@@ -80,7 +80,7 @@ download_and_extract_test_aar "https://dl.google.com/dl/android/maven2/androidx/
 download_and_extract_test_aar "https://dl.google.com/dl/android/maven2/androidx/test/services/storage/1.4.2/storage-1.4.2.aar" "androidx-test-storage-1.4.2.jar"
 
 # 5. Build Classpath for Instrumentation Test compilation
-TEST_COMPILE_CLASSPATH="libs/android.jar:obj:libs/libtermux.jar"
+TEST_COMPILE_CLASSPATH="libs/android.jar:obj"
 for j in libs/deps/*.jar; do
     TEST_COMPILE_CLASSPATH="$TEST_COMPILE_CLASSPATH:$j"
 done

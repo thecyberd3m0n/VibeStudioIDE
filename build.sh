@@ -1,10 +1,10 @@
 #!/bin/bash
 set -e
 
-echo "=== VibeStudio Termux Standalone Build ==="
+echo "=== VibeStudio Standalone Build ==="
 
 # 1. Ensure directories exist
-mkdir -p libs/deps bin obj libtermux_classes compiled_res gen_r build/extracted_aars
+mkdir -p libs/deps bin obj compiled_res gen_r build/extracted_aars
 
 if [ ! -f "libs/android.jar" ]; then
     echo "=== Downloading Android API 30 platform jar ==="
@@ -55,22 +55,6 @@ for j in libs/deps/*.jar; do
     CLASSPATH="$CLASSPATH:$j"
 done
 
-# 4. Compile LibTermux Kotlin sources (skipped when libs/libtermux.jar is newer than every source)
-if [ -f libs/libtermux.jar ] && [ -z "$(find libtermux-android -name '*.kt' -newer libs/libtermux.jar | head -n 1)" ]; then
-    echo "=== LibTermux up to date, skipping Kotlin compile ==="
-else
-    echo "=== Compiling LibTermux Kotlin sources ==="
-    rm -rf libtermux_classes
-    mkdir -p libtermux_classes
-
-    kotlinc -d libtermux_classes \
-      -classpath "$CLASSPATH" \
-      $(find libtermux-android/core/src/main/kotlin -name "*.kt") \
-      $(find libtermux-android/terminal-view/src/main/kotlin -name "*.kt")
-
-    jar cvf libs/libtermux.jar -C libtermux_classes . > /dev/null
-    echo "=== LibTermux Compiled Successfully ==="
-fi
 
 
 # 5. Packaging resources and generating R classes (aapt2, or legacy aapt when aapt2 cannot run)
@@ -120,7 +104,7 @@ if aapt2 version > /dev/null 2>&1; then
         fi
     done
 
-    AAPT2_LINK_CMD="aapt2 link $RENAME_OPTS -o bin/app.unsigned.apk -I libs/android.jar --manifest $MANIFEST --min-sdk-version 26 --target-sdk-version 28 --version-code ${VERSION_CODE} --version-name ${VERSION_NAME} --replace-version --java gen_r --auto-add-overlay"
+    AAPT2_LINK_CMD="aapt2 link $RENAME_OPTS -o bin/app.unsigned.apk -I libs/android.jar --manifest $MANIFEST --min-sdk-version 26 --target-sdk-version ${TARGET_SDK:-36} --version-code ${VERSION_CODE} --version-name ${VERSION_NAME} --replace-version --java gen_r --auto-add-overlay"
     if [ -d "app/src/main/assets" ]; then
         AAPT2_LINK_CMD="$AAPT2_LINK_CMD -A app/src/main/assets"
     fi
@@ -132,7 +116,7 @@ if aapt2 version > /dev/null 2>&1; then
 else
     echo "=== aapt2 unusable on this system, falling back to legacy aapt ==="
     # Later -S dirs override earlier ones: AAR resources first, app resources last.
-    AAPT_CMD="aapt package -f -m $RENAME_OPTS -J gen_r -M $MANIFEST -I libs/android.jar -F bin/app.unsigned.apk --min-sdk-version 26 --target-sdk-version 28 --version-code ${VERSION_CODE} --version-name ${VERSION_NAME} --auto-add-overlay"
+    AAPT_CMD="aapt package -f -m $RENAME_OPTS -J gen_r -M $MANIFEST -I libs/android.jar -F bin/app.unsigned.apk --min-sdk-version 26 --target-sdk-version ${TARGET_SDK:-36} --version-code ${VERSION_CODE} --version-name ${VERSION_NAME} --auto-add-overlay"
     for aar_name in $AAR_RES; do
         if [ -d "build/extracted_aars/${aar_name}/res" ]; then
             # Legacy aapt rejects the <id name="x"/> shorthand; rewrite it to <item type="id" name="x"/> in a copy.
@@ -157,7 +141,7 @@ fi
 
 
 # 6. Compiling VibeStudio Java sources (including generated R.java files)
-APP_CLASSPATH="$CLASSPATH:libs/libtermux.jar"
+APP_CLASSPATH="$CLASSPATH"
 
 echo "=== Compiling VibeStudio Java sources ==="
 javac -source 1.8 -target 1.8 -d obj \
@@ -169,7 +153,7 @@ javac -source 1.8 -target 1.8 -d obj \
 echo "=== Converting bytecode to DEX (d8) ==="
 jar cvf bin/app_classes.jar -C obj . > /dev/null
 
-DEX_LIBS="libs/libtermux.jar"
+DEX_LIBS=""
 for j in libs/deps/*.jar; do
     DEX_LIBS="$DEX_LIBS $j"
 done
@@ -195,7 +179,7 @@ fi
 echo "=== Adding DEX files to APK ==="
 ./fetch_bootstrap.sh
 # libtermux.so is built from source (app/src/main/cpp, same flags as CMakeLists.txt); arm64 only.
-echo "=== Compiling libtermux.so (clang) ==="
+echo "=== Compiling libtermux.so (PTY JNI, clang) ==="
 mkdir -p app/src/main/jniLibs/arm64-v8a
 clang++ -std=c++17 -shared -fPIC -O2 -fstack-protector-strong -fno-exceptions -fno-rtti -nostdlib++ -Wall -Wextra -Wno-unused-parameter \
   app/src/main/cpp/termux.cpp -o app/src/main/jniLibs/arm64-v8a/libtermux.so -llog

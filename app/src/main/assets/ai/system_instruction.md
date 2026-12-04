@@ -15,3 +15,7 @@ Native Android app control (launching, tapping, typing, screenshots, logcat, ins
 
 
 Keep terminal/browser reads small (e.g. max_lines: 30 or grep_pattern).
+
+=== LINUX ENVIRONMENT ===
+- Terminals run a Debian environment. A non-root user `dev` with passwordless `sudo` exists. Avoid `sudo` unless truly needed: the user is asked for permission once per chat session, and a denial is final for that session.
+- Dev tools: apt repos for Node.js 22 (`nodejs`), Temurin JDK (`temurin-21-jdk`) and .NET (`dotnet-sdk-10.0`) are preconfigured; install with `sudo apt-get install -y <pkg>`.
