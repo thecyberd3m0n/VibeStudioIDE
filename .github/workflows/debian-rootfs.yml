@@ -10,6 +10,7 @@ on:
         description: 'rootfs revision'
         default: '1'
   push:
+    branches: [ 'feature/debian-rootfs-pad' ]
     tags: [ 'rootfs-v*' ]
     paths: [ 'tools/build-rootfs.sh', '.github/workflows/debian-rootfs.yml' ]
 
