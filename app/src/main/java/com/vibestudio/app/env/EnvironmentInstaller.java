@@ -10,6 +10,7 @@ public class EnvironmentInstaller {
     public interface Listener { void onLog(String line); void onStatus(String message, String colorHex); }
 
     private static final String TAG = "EnvironmentInstaller";
+    private static final String ROOTFS_ASSET = "debian-rootfs.rfs";
     private final Context ctx;
     private final DatabaseHelper mDbHelper;
     private final Listener listener;
@@ -34,15 +35,26 @@ public class EnvironmentInstaller {
         return new String[]{"LD_LIBRARY_PATH=" + shim + ":" + libDir, "PROOT_LOADER=" + new File(libDir, "libprootloader.so"), "PROOT_TMP_DIR=" + tmp};
     }
 
-    /** Stream-download and extract the Debian rootfs tar.gz (GNU/pax tar subset). */
-    private void downloadDebianRootfs(File dest) throws Exception {
-        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(
-                "https://github.com/debuerreotype/docker-debian-artifacts/raw/dist-arm64v8/bookworm/oci/blobs/rootfs.tar.gz").openConnection();
-        c.setInstanceFollowRedirects(true);
+    /** Extracts the rootfs (gzip tar, .rfs so aapt does not unpack it) (GNU/pax tar subset) bundled in the APK assets. Nothing is downloaded: the archive is
+     *  verified against its bundled sha256 before a single byte is unpacked. */
+    private void extractBundledRootfs(File dest) throws Exception {
+        String expected;
+        try (java.io.InputStream s = getAssets().open(ROOTFS_ASSET + ".sha256")) {
+            expected = new String(s.readAllBytes(), "UTF-8").trim().split("\\s+")[0];
+        }
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+        try (java.io.InputStream s = getAssets().open(ROOTFS_ASSET)) {
+            byte[] buf = new byte[1 << 16];
+            for (int n; (n = s.read(buf)) > 0; ) md.update(buf, 0, n);
+        }
+        StringBuilder actual = new StringBuilder();
+        for (byte b : md.digest()) actual.append(String.format("%02x", b));
+        if (!actual.toString().equalsIgnoreCase(expected)) throw new SecurityException("Bundled rootfs checksum mismatch");
         dest.mkdirs();
         String canon = dest.getCanonicalPath();
         int files = 0, links = 0;
-        try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(new java.util.zip.GZIPInputStream(c.getInputStream()), 1 << 16))) {
+        try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(new java.util.zip.GZIPInputStream(getAssets().open(ROOTFS_ASSET), 1 << 16), 1 << 16))) {
+
             byte[] h = new byte[512];
             String longName = null, longLink = null;
             while (true) {
@@ -141,8 +153,8 @@ File tmp = new File(getFilesDir(), "proot-tmp");
         tmp.mkdirs();
         File deb = new File(getFilesDir(), "debian-fs");
         if (!new File(deb, "bin/bash").exists() && !new File(deb, "usr/bin/bash").exists()) {
-            appendLog("[debian] downloading Debian bookworm arm64 rootfs...");
-            downloadDebianRootfs(deb);
+            appendLog("[debian] extracting bundled Debian rootfs (no download)...");
+            extractBundledRootfs(deb);
         }
         try (FileOutputStream rc = new FileOutputStream(new File(deb, "etc/resolv.conf"))) {
             rc.write("nameserver 8.8.8.8\nnameserver 1.1.1.1\n".getBytes());

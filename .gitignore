@@ -51,3 +51,6 @@ app/src/main/jniLibs/
 
 # Stale output of the removed libtermux-android Kotlin build
 libtermux_classes/
+
+# Local debug rootfs payload (CI artifact, ~160MB)
+app/src/debug/assets/
