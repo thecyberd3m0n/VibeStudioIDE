@@ -37,6 +37,8 @@ jobs:
       - name: Verify (git + ssh + apt present)
         run: |
           mkdir v && sudo tar --zstd -xf out/debian-bookworm-arm64.tar.zst -C v
+          sudo mount --bind /dev v/dev
+          sudo mount -t proc proc v/proc
           sudo chroot v git --version
           sudo chroot v ssh -V
           sudo chroot v ssh-keygen -?  2>&1 | head -1 || true
@@ -44,6 +46,7 @@ jobs:
           sudo chroot v pip3 --version
           sudo chroot v apt-get --version | head -1
           (cd out && sha256sum -c *.sha256)
+          sudo umount v/proc v/dev
           sudo rm -rf v
 
       - name: Place into asset pack module
