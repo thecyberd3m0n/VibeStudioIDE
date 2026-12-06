@@ -20,6 +20,19 @@ deb http://deb.debian.org/debian $SUITE main contrib non-free-firmware
 deb http://deb.debian.org/debian $SUITE-updates main contrib non-free-firmware
 deb http://security.debian.org/debian-security $SUITE-security main contrib non-free-firmware
 SRC
+# Developer tool repos (NodeSource Node 22, Adoptium Temurin, Microsoft dotnet). Keys are fetched HERE, on the CI host,
+# and baked into the image, so the app never downloads or runs anything at onboarding. Failure here fails the build.
+# Then `apt install nodejs temurin-21-jdk dotnet-sdk-10.0` works right away on the device.
+install -d -m 0755 "$R/etc/apt/keyrings" "$R/etc/apt/sources.list.d"
+add_repo() { # name, key-url, apt-line
+  curl -fsSL --retry 3 "$2" | gpg --dearmor --yes -o "$R/etc/apt/keyrings/$1.gpg"
+  chmod 0644 "$R/etc/apt/keyrings/$1.gpg"
+  echo "deb [arch=arm64 signed-by=/etc/apt/keyrings/$1.gpg] $3" > "$R/etc/apt/sources.list.d/$1.list"
+}
+add_repo nodesource https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key "https://deb.nodesource.com/node_22.x nodistro main"
+add_repo adoptium https://packages.adoptium.net/artifactory/api/gpg/key/public "https://packages.adoptium.net/artifactory/deb $SUITE main"
+add_repo microsoft https://packages.microsoft.com/keys/microsoft.asc "https://packages.microsoft.com/debian/12/prod $SUITE main"
+
 chroot "$R" apt-get update
 chroot "$R" dpkg-query -W -f='${Package} ${Version}\n' > "$OUT/MANIFEST.txt"
 # only drop downloaded .debs and logs; keep man pages, docs, locales, apt indices and sources
