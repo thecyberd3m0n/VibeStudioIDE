@@ -1,0 +1,64 @@
+name: Debian rootfs asset pack
+
+on:
+  workflow_dispatch:
+    inputs:
+      snapshot:
+        description: 'snapshot.debian.org timestamp (e.g. 20250101T000000Z), empty = latest'
+        required: false
+      rev:
+        description: 'rootfs revision'
+        default: '1'
+  push:
+    tags: [ 'rootfs-v*' ]
+    paths: [ 'tools/build-rootfs.sh', '.github/workflows/debian-rootfs.yml' ]
+
+permissions:
+  contents: write
+
+jobs:
+  rootfs:
+    name: Build rootfs & asset pack payload
+    runs-on: ubuntu-24.04-arm   # native arm64: no qemu needed
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tooling
+        run: sudo apt-get update && sudo apt-get install -y debootstrap zstd
+
+      - name: Build rootfs
+        env:
+          SNAPSHOT: ${{ inputs.snapshot }}
+          ROOTFS_REV: ${{ inputs.rev || '1' }}
+        run: sudo -E tools/build-rootfs.sh "$PWD/out"
+
+      - name: Verify (git + ssh + apt present)
+        run: |
+          mkdir v && sudo tar --zstd -xf out/debian-bookworm-arm64.tar.zst -C v
+          sudo chroot v git --version
+          sudo chroot v ssh -V
+          sudo chroot v ssh-keygen -?  2>&1 | head -1 || true
+          sudo chroot v python3 --version
+          sudo chroot v pip3 --version
+          sudo chroot v apt-get --version | head -1
+          (cd out && sha256sum -c *.sha256)
+          sudo rm -rf v
+
+      - name: Place into asset pack module
+        run: |
+          cp out/debian-bookworm-arm64.tar.zst out/debian-bookworm-arm64.tar.zst.sha256 \
+             out/rootfs_version.txt debian_rootfs/src/main/assets/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debian-rootfs
+          path: |
+            out/*
+          retention-days: 30
+
+      - name: Attach to GitHub release
+        if: startsWith(github.ref, 'refs/tags/rootfs-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Builds the Debian arm64 rootfs (git + ssh) used with the bundled libproot.so.
+# Usage: sudo tools/build-rootfs.sh <outdir>   (needs debootstrap, zstd; run on arm64 or with qemu-user)
+set -euo pipefail
+OUT="${1:?outdir}"; SUITE="${SUITE:-bookworm}"; REV="${ROOTFS_REV:-1}"
+SNAP="${SNAPSHOT:-}"   # e.g. 20250101T000000Z -> reproducible snapshot.debian.org mirror
+MIRROR="http://deb.debian.org/debian"; [ -n "$SNAP" ] && MIRROR="http://snapshot.debian.org/archive/debian/$SNAP/"
+# IDE-required tools (GitManager drives `git` over a PTY; Settings runs `ssh-keygen`; ssh for remotes)
+IDE_PKGS="git,openssh-client,ca-certificates,bash,coreutils,findutils,grep,sed,diffutils,patch,procps,curl,less"
+# Base "Linux distro" experience only. Languages, JDK, compilers, build tools etc. are NOT bundled:
+# they stay one `apt install` away (sources + indices are shipped).
+DISTRO_PKGS="python3,python3-pip,python3-venv,apt,dpkg,sudo,locales,bash-completion,man-db,nano,vim-tiny,wget,file,gawk,tar,gzip,xz-utils,zstd,unzip,zip,iproute2,iputils-ping,less"
+PKGS="$IDE_PKGS,$DISTRO_PKGS"
+R="$(mktemp -d)"; mkdir -p "$OUT"
+debootstrap --arch=arm64 --variant=minbase --include="$PKGS" "$SUITE" "$R" "$MIRROR"
+
+# Standard Debian sources (also when built from a snapshot mirror), indices kept so `apt install` works at once
+cat > "$R/etc/apt/sources.list" <<SRC
+deb http://deb.debian.org/debian $SUITE main contrib non-free-firmware
+deb http://deb.debian.org/debian $SUITE-updates main contrib non-free-firmware
+deb http://security.debian.org/debian-security $SUITE-security main contrib non-free-firmware
+SRC
+chroot "$R" apt-get update
+chroot "$R" dpkg-query -W -f='${Package} ${Version}\n' > "$OUT/MANIFEST.txt"
+# only drop downloaded .debs and logs; keep man pages, docs, locales, apt indices and sources
+rm -rf "$R"/var/cache/apt/archives/*.deb "$R"/var/cache/apt/*.bin "$R"/var/log/*
+rm -rf "$R"/dev/* "$R"/proc/* "$R"/sys/*
+echo "nameserver 1.1.1.1" > "$R/etc/resolv.conf"
+echo "$REV-$SUITE-$(date -u +%Y%m%d)" > "$R/.rootfs_version"
+
+NAME="debian-$SUITE-arm64.tar.zst"
+tar --numeric-owner --xattrs --one-file-system -C "$R" -cf - . | zstd -19 -T0 --long=27 -o "$OUT/$NAME"
+( cd "$OUT" && sha256sum "$NAME" > "$NAME.sha256" )
+cp "$R/.rootfs_version" "$OUT/rootfs_version.txt"
+rm -rf "$R"; ls -lh "$OUT"

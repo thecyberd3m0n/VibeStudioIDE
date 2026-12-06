@@ -1,0 +1,5 @@
+plugins { id 'com.android.asset-pack' }
+assetPack {
+    packName = "debian_rootfs"
+    dynamicDelivery { deliveryType = "install-time" }
+}
