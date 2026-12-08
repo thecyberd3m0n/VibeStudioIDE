@@ -26,8 +26,8 @@ android {
         applicationId (project.findProperty("appId") ?: "com.vibestudio.app")
         minSdk 26
         targetSdk 36
-        versionCode 16
-        versionName "0.3.2"
+        versionCode 17
+        versionName "0.3.3"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
@@ -95,7 +95,10 @@ android {
     }
     if (providers.gradleProperty('withRootfs').isPresent()) {
         assetPacks = [':debian_rootfs']
-        sourceSets { debug { assets.setSrcDirs([]) } }
+        sourceSets {
+            debug { assets.setSrcDirs([]) }
+            release { assets.setSrcDirs([]) }
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
@@ -126,22 +129,29 @@ def fetchProotBootstrap = tasks.register('fetchProotBootstrap', Exec) {
     })
 }
 
-def fetchDebugRootfs = tasks.register('fetchDebugRootfs', Exec) {
-    workingDir rootProject.projectDir
-    commandLine 'bash', 'tools/fetch-rootfs.sh', 'app/src/debug/assets', targetArch
-    inputs.property('targetArch', targetArch)
-    outputs.files(rootfsArches.collectMany { arch ->
-        [file("src/debug/assets/debian-rootfs-${arch}.rfs"),
-         file("src/debug/assets/debian-rootfs-${arch}.rfs.sha256")]
-    })
+def registerFetchRootfs = { String taskName, String assetsDir ->
+    tasks.register(taskName, Exec) {
+        workingDir rootProject.projectDir
+        commandLine 'bash', 'tools/fetch-rootfs.sh', "app/${assetsDir}", targetArch
+        inputs.property('targetArch', targetArch)
+        outputs.files(rootfsArches.collectMany { arch ->
+            [file("${assetsDir}/debian-rootfs-${arch}.rfs"),
+             file("${assetsDir}/debian-rootfs-${arch}.rfs.sha256")]
+        })
+    }
 }
+def fetchDebugRootfs = registerFetchRootfs('fetchDebugRootfs', 'src/debug/assets')
+def fetchReleaseRootfs = registerFetchRootfs('fetchReleaseRootfs', 'src/release/assets')
 
-tasks.matching { it.name == 'mergeDebugJniLibFolders' || it.name == 'mergeReleaseJniLibFolders' }.configureEach {
+tasks.matching { it.name in ['mergeDebugJniLibFolders', 'mergeReleaseJniLibFolders', 'generateReleaseLintVitalReportModel', 'lintVitalAnalyzeRelease'] }.configureEach {
     dependsOn fetchProotBootstrap
 }
 if (!providers.gradleProperty('withRootfs').isPresent()) {
-    tasks.matching { it.name == 'mergeDebugAssets' }.configureEach {
+    tasks.matching { it.name in ['mergeDebugAssets', 'generateDebugLintReportModel', 'lintAnalyzeDebug'] }.configureEach {
         dependsOn fetchDebugRootfs
+    }
+    tasks.matching { it.name in ['mergeReleaseAssets', 'generateReleaseLintVitalReportModel', 'lintVitalAnalyzeRelease', 'generateReleaseLintReportModel', 'lintAnalyzeRelease'] }.configureEach {
+        dependsOn fetchReleaseRootfs
     }
 }
 

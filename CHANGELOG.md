@@ -5,9 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.3]
+### Added
+- **Offline Bundled Debian Rootfs**: Bundled SHA-256-verified Debian rootfs images directly into APK assets (with Play Asset Delivery `:debian_rootfs` asset pack support for AAB builds) and per-architecture (`arm64` / `amd64`) CI image publishing with NodeSource, Adoptium, and Microsoft apt repositories pre-configured.
+- **Automatic Termux-to-Debian Migration**: Upgrading in-place from legacy Termux releases (`v0.3.2` and earlier) automatically runs Debian setup, physically moves existing user files from `files/home` into `/home/dev` (`files/debian-fs/home/dev`), and cleans up legacy Termux `files/usr` and symlinks (`h`, `u`, `.bootstrap_ok`).
+- **Multi-Device E2E Suite**: Added ADB-driven E2E tests (`tools/e2e/`) covering startup, Debian onboarding, `TerminalService` foreground lifecycle, and in-place Termux-to-Debian migration on ARM64.
+
 ### Changed
-- The Linux environment is now a Debian rootfs under proot only; the Termux bootstrap (bash/apt/dpkg), `EnvironmentUpgrader`, migrations and the `libtermux-android` submodule/Kotlin library were removed.
+- **Pure Debian Linux Runtime (`targetSdk 36`)**: Replaced the legacy Termux bootstrap (`bash`/`apt`/`dpkg`), `EnvironmentUpgrader`, migration scripts, and `libtermux-android` submodule/Kotlin library with a pure Debian rootfs running under `proot`, targeting Android SDK 36.
+- **Unified Debian Home Directory**: Terminal sessions, File Explorer, Git integration, and MCP path resolution now use `/home/dev` (`files/debian-fs/home/dev`) consistently.
+- **Release Packaging**: Release APKs (`aarch64`) bundle the verified `debian-rootfs-arm64.rfs` payload and verify its presence before publishing.
 
 ## [0.3.2]
 ### Added

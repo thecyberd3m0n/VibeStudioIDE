@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   release:
@@ -84,10 +85,11 @@ jobs:
 
       - name: Build signed release APK
         env:
+          GH_TOKEN: ${{ github.token }}
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease --stacktrace
+        run: ./gradlew :app:assembleRelease -PtargetArch=arm64 --stacktrace
 
       - name: Verify signature & prepare artifacts
         id: artifacts
@@ -99,6 +101,10 @@ jobs:
           if [ -z "$APK" ]; then
             echo "::error::No signed release APK found in app/build/outputs/apk/release/"
             ls -la app/build/outputs/apk/release/ || true
+            exit 1
+          fi
+          if ! unzip -l "$APK" | grep -q 'assets/debian-rootfs-arm64.rfs$'; then
+            echo "::error::Release APK is missing bundled assets/debian-rootfs-arm64.rfs!"
             exit 1
           fi
           APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/apksigner
