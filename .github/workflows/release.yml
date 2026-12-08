@@ -107,27 +107,28 @@ jobs:
               exit 1
             fi
 
-            CONTENTS=$(unzip -l "$APK")
-            if ! echo "$CONTENTS" | grep -q "assets/debian-rootfs-${target_arch}.rfs$"; then
+            CONTENTS_FILE="$RUNNER_TEMP/apk-contents-${arch_label}.txt"
+            unzip -l "$APK" > "$CONTENTS_FILE"
+            if ! grep -q "assets/debian-rootfs-${target_arch}.rfs$" "$CONTENTS_FILE"; then
               echo "::error::Release APK (${arch_label}) is missing assets/debian-rootfs-${target_arch}.rfs!"
               exit 1
             fi
-            if echo "$CONTENTS" | grep -q "assets/debian-rootfs-${other_arch}.rfs$"; then
+            if grep -q "assets/debian-rootfs-${other_arch}.rfs$" "$CONTENTS_FILE"; then
               echo "::error::Release APK (${arch_label}) unexpectedly contains assets/debian-rootfs-${other_arch}.rfs!"
               exit 1
             fi
-            if ! echo "$CONTENTS" | grep -q "lib/${abi}/libproot.so$"; then
+            if ! grep -q "lib/${abi}/libproot.so$" "$CONTENTS_FILE"; then
               echo "::error::Release APK (${arch_label}) is missing lib/${abi}/libproot.so!"
               exit 1
             fi
-            if echo "$CONTENTS" | grep -q "lib/${other_abi}/"; then
+            if grep -q "lib/${other_abi}/" "$CONTENTS_FILE"; then
               echo "::error::Release APK (${arch_label}) unexpectedly contains lib/${other_abi}/ native libraries!"
               exit 1
             fi
 
             CERTS=$("$APKSIGNER" verify --print-certs "$APK")
             echo "$CERTS"
-            if echo "$CERTS" | grep -q "Android Debug"; then
+            if grep -q "Android Debug" <<< "$CERTS"; then
               echo "::error::Release APK (${arch_label}) is signed with the debug key — release signing config was not applied."
               exit 1
             fi
