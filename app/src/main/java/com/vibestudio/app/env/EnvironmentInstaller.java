@@ -9,7 +9,6 @@ import java.io.FileOutputStream;
 public class EnvironmentInstaller {
     public interface Listener { void onLog(String line); void onStatus(String message, String colorHex); }
 
-    private static final String TAG = "EnvironmentInstaller";
     private final Context ctx;
     private final DatabaseHelper mDbHelper;
     private final Listener listener;
@@ -21,14 +20,9 @@ public class EnvironmentInstaller {
     }
 
     private void appendLog(String s) { if (listener != null) listener.onLog(s); }
-
-
-    private void setStatusMessage(String m, String c) { if (listener != null) listener.onStatus(m, c); }
     private android.content.res.AssetManager getAssets() { return ctx.getAssets(); }
     private File getFilesDir() { return ctx.getFilesDir(); }
     private File getDataDir() { return ctx.getDataDir(); }
-    private String getPackageName() { return ctx.getPackageName(); }
-    private Context getApplicationContext() { return ctx; }
 
     private String rootfsAssetName() {
         String arch = new File(ctx.getApplicationInfo().nativeLibraryDir).getName().equals("x86_64") ? "amd64" : "arm64";
@@ -96,7 +90,7 @@ public class EnvironmentInstaller {
                 if (!f.getCanonicalPath().startsWith(canon)) { in.skipBytes((int) (size + pad)); continue; }
                 if (type == '5') {
                     f.mkdirs();
-                    android.system.Os.chmod(f.getPath(), (mode & 0777) | 0700);
+                    android.system.Os.chmod(f.getPath(), (mode & 07777) | 0700);
                 } else if (type == '2') {
                     f.getParentFile().mkdirs();
                     f.delete();
@@ -106,7 +100,7 @@ public class EnvironmentInstaller {
                     f.getParentFile().mkdirs();
                     f.delete();
                     java.nio.file.Files.copy(new File(dest, link).toPath(), f.toPath());
-                    android.system.Os.chmod(f.getPath(), (mode & 0777) | 0600);
+                    android.system.Os.chmod(f.getPath(), (mode & 07777) | 0600);
                 } else if (type == '0' || type == 0) {
                     f.getParentFile().mkdirs();
                     f.delete();
@@ -119,7 +113,7 @@ public class EnvironmentInstaller {
                             left -= n;
                         }
                     }
-                    android.system.Os.chmod(f.getPath(), (mode & 0777) | 0600);
+                    android.system.Os.chmod(f.getPath(), (mode & 07777) | 0600);
                     files++;
                     in.skipBytes((int) pad);
                     continue;

@@ -153,6 +153,8 @@ public class TerminalSessionManager {
             File filesDir = context.getApplicationContext().getFilesDir();
             // Debian rootfs under proot: every PTY runs inside the guest with /home/dev as HOME.
             File debianFs = new File(filesDir, "debian-fs");
+            File sudoBin = new File(debianFs, "usr/bin/sudo");
+            if (sudoBin.isFile()) try { android.system.Os.chmod(sudoBin.getPath(), 04755); } catch (Exception ignored) {}
             File homeDir = new File(debianFs, "home/dev");
             if (!homeDir.exists()) homeDir.mkdirs();
 
