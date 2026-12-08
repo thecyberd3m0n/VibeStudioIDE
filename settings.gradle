@@ -8,3 +8,8 @@ pluginManagement {
 
 rootProject.name = "VibeStudio"
 include ':app'
+// Play Asset Delivery pack (official gplay build only, built by CI). Opt-in so that normal
+// builds - including on-device builds by another VibeStudio instance - are unaffected.
+if (providers.gradleProperty('withRootfs').isPresent()) {
+    include ':debian_rootfs'
+}

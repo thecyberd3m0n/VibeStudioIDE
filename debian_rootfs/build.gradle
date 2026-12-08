@@ -1,0 +1,26 @@
+plugins { id 'com.android.asset-pack' }
+
+def targetArch = (rootProject.findProperty("targetArch") ?: "arm64").toString()
+if (!(targetArch in ['arm64', 'amd64', 'all'])) {
+    throw new GradleException("Invalid -PtargetArch=${targetArch}; expected arm64, amd64, or all")
+}
+def rootfsArches = targetArch == 'all' ? ['arm64', 'amd64'] : [targetArch]
+
+assetPack {
+    packName = "debian_rootfs"
+    dynamicDelivery { deliveryType = "install-time" }
+}
+
+def fetchPadRootfs = tasks.register('fetchPadRootfs', Exec) {
+    workingDir rootProject.projectDir
+    commandLine 'bash', 'tools/fetch-rootfs.sh', 'debian_rootfs/src/main/assets', targetArch
+    inputs.property('targetArch', targetArch)
+    outputs.files(rootfsArches.collectMany { arch ->
+        [file("src/main/assets/debian-rootfs-${arch}.rfs"),
+         file("src/main/assets/debian-rootfs-${arch}.rfs.sha256")]
+    })
+}
+
+tasks.matching { it.name != 'fetchPadRootfs' && (it.name.contains('Asset') || it.name.contains('Pack') || it.name.contains('Manifest')) }.configureEach {
+    dependsOn fetchPadRootfs
+}

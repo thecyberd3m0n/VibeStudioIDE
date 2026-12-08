@@ -30,19 +30,36 @@ public class EnvironmentInstaller {
     private String getPackageName() { return ctx.getPackageName(); }
     private Context getApplicationContext() { return ctx; }
 
+    private String rootfsAssetName() {
+        String arch = new File(ctx.getApplicationInfo().nativeLibraryDir).getName().equals("x86_64") ? "amd64" : "arm64";
+        return "debian-rootfs-" + arch + ".rfs";
+    }
+
     private static String[] debianEnv(File shim, File libDir, File tmp) {
         return new String[]{"LD_LIBRARY_PATH=" + shim + ":" + libDir, "PROOT_LOADER=" + new File(libDir, "libprootloader.so"), "PROOT_TMP_DIR=" + tmp};
     }
 
-    /** Stream-download and extract the Debian rootfs tar.gz (GNU/pax tar subset). */
-    private void downloadDebianRootfs(File dest) throws Exception {
-        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(
-                "https://github.com/debuerreotype/docker-debian-artifacts/raw/dist-arm64v8/bookworm/oci/blobs/rootfs.tar.gz").openConnection();
-        c.setInstanceFollowRedirects(true);
+    /** Extracts the rootfs (gzip tar, .rfs so aapt does not unpack it) (GNU/pax tar subset) bundled in the APK assets. Nothing is downloaded: the archive is
+     *  verified against its bundled sha256 before a single byte is unpacked. */
+    private void extractBundledRootfs(File dest) throws Exception {
+        String asset = rootfsAssetName();
+        String expected;
+        try (java.io.InputStream s = getAssets().open(asset + ".sha256")) {
+            expected = new String(s.readAllBytes(), "UTF-8").trim().split("\\s+")[0];
+        }
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+        try (java.io.InputStream s = getAssets().open(asset)) {
+            byte[] buf = new byte[1 << 16];
+            for (int n; (n = s.read(buf)) > 0; ) md.update(buf, 0, n);
+        }
+        StringBuilder actual = new StringBuilder();
+        for (byte b : md.digest()) actual.append(String.format("%02x", b));
+        if (!actual.toString().equalsIgnoreCase(expected)) throw new SecurityException("Bundled rootfs checksum mismatch");
         dest.mkdirs();
         String canon = dest.getCanonicalPath();
         int files = 0, links = 0;
-        try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(new java.util.zip.GZIPInputStream(c.getInputStream()), 1 << 16))) {
+        try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(new java.util.zip.GZIPInputStream(getAssets().open(asset), 1 << 16), 1 << 16))) {
+
             byte[] h = new byte[512];
             String longName = null, longLink = null;
             while (true) {
@@ -141,8 +158,8 @@ File tmp = new File(getFilesDir(), "proot-tmp");
         tmp.mkdirs();
         File deb = new File(getFilesDir(), "debian-fs");
         if (!new File(deb, "bin/bash").exists() && !new File(deb, "usr/bin/bash").exists()) {
-            appendLog("[debian] downloading Debian bookworm arm64 rootfs...");
-            downloadDebianRootfs(deb);
+            appendLog("[debian] extracting bundled Debian rootfs (no download)...");
+            extractBundledRootfs(deb);
         }
         try (FileOutputStream rc = new FileOutputStream(new File(deb, "etc/resolv.conf"))) {
             rc.write("nameserver 8.8.8.8\nnameserver 1.1.1.1\n".getBytes());
@@ -159,7 +176,18 @@ File tmp = new File(getFilesDir(), "proot-tmp");
         int rc = runInDebian(libDir, shim, tmp, deb, script);
         if (rc != 0) throw new IllegalStateException("Debian setup failed, exit=" + rc);
 
-        // Legacy Termux prefix (files/usr) is dead weight once Debian works. Runs only after a successful install; $HOME is never touched.
+        // Move legacy Termux home (files/home) into Debian /home/dev so user files survive with no old copies left behind.
+        File legacyHome = new File(getFilesDir(), "home");
+        File newHome = new File(deb, "home/dev");
+        newHome.mkdirs();
+        if (legacyHome.isDirectory() && !legacyHome.getCanonicalFile().equals(newHome.getCanonicalFile())) {
+            appendLog("[debian] moving legacy home " + legacyHome + " -> " + newHome);
+            moveDirContents(legacyHome.toPath(), newHome.toPath());
+            java.nio.file.Files.deleteIfExists(legacyHome.toPath());
+            appendLog("[debian] legacy home moved and removed");
+        }
+
+        // Legacy Termux prefix (files/usr) is dead weight once Debian works. Runs only after a successful install.
         File legacyUsr = new File(getFilesDir(), "usr");
         if (legacyUsr.exists()) {
             appendLog("[debian] removing legacy Termux prefix " + legacyUsr);
@@ -179,7 +207,31 @@ File tmp = new File(getFilesDir(), "proot-tmp");
             }
 
         }
+        for (File legacy : new File[]{
+                new File(getFilesDir(), "h"), new File(getFilesDir(), "u"), new File(getFilesDir(), ".bootstrap_ok"),
+                new File(getDataDir(), "h"), new File(getDataDir(), "u")}) {
+            try { java.nio.file.Files.deleteIfExists(legacy.toPath()); } catch (java.io.IOException ignored) {}
+        }
         mDbHelper.setEnvInitialized(true);
+    }
+
+    private static void moveDirContents(java.nio.file.Path srcDir, java.nio.file.Path dstDir) throws java.io.IOException {
+        java.nio.file.Files.createDirectories(dstDir);
+        try (java.nio.file.DirectoryStream<java.nio.file.Path> entries = java.nio.file.Files.newDirectoryStream(srcDir)) {
+            for (java.nio.file.Path src : entries) {
+                java.nio.file.Path dst = dstDir.resolve(src.getFileName());
+                boolean srcIsDir = java.nio.file.Files.isDirectory(src, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+                boolean dstExists = java.nio.file.Files.exists(dst, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+                boolean dstIsDir = java.nio.file.Files.isDirectory(dst, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+                if (srcIsDir && dstIsDir) {
+                    moveDirContents(src, dst);
+                    java.nio.file.Files.deleteIfExists(src);
+                } else {
+                    if (dstExists && !dstIsDir) java.nio.file.Files.delete(dst);
+                    java.nio.file.Files.move(src, dst, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        }
     }
 
 }

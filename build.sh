@@ -94,6 +94,8 @@ fi
 
 AAR_RES="drawerlayout-1.2.0 lifecycle-runtime-2.3.1 fragment-1.3.6 activity-1.2.4 editor-0.24.6 ext-tables-4.6.2"
 
+bash tools/fetch-rootfs.sh build/rootfs_assets arm64
+
 if aapt2 version > /dev/null 2>&1; then
     aapt2 compile --dir "$RES_DIR" -o compiled_res/
 
@@ -104,9 +106,9 @@ if aapt2 version > /dev/null 2>&1; then
         fi
     done
 
-    AAPT2_LINK_CMD="aapt2 link $RENAME_OPTS -o bin/app.unsigned.apk -I libs/android.jar --manifest $MANIFEST --min-sdk-version 26 --target-sdk-version ${TARGET_SDK:-36} --version-code ${VERSION_CODE} --version-name ${VERSION_NAME} --replace-version --java gen_r --auto-add-overlay"
+    AAPT2_LINK_CMD="aapt2 link $RENAME_OPTS -0 rfs -o bin/app.unsigned.apk -I libs/android.jar --manifest $MANIFEST --min-sdk-version 26 --target-sdk-version ${TARGET_SDK:-36} --version-code ${VERSION_CODE} --version-name ${VERSION_NAME} --replace-version --java gen_r --auto-add-overlay"
     if [ -d "app/src/main/assets" ]; then
-        AAPT2_LINK_CMD="$AAPT2_LINK_CMD -A app/src/main/assets"
+        AAPT2_LINK_CMD="$AAPT2_LINK_CMD -A app/src/main/assets -A build/rootfs_assets"
     fi
     if [ -n "$EXTRA_PKGS" ]; then
         AAPT2_LINK_CMD="$AAPT2_LINK_CMD --extra-packages $EXTRA_PKGS"
@@ -116,7 +118,7 @@ if aapt2 version > /dev/null 2>&1; then
 else
     echo "=== aapt2 unusable on this system, falling back to legacy aapt ==="
     # Later -S dirs override earlier ones: AAR resources first, app resources last.
-    AAPT_CMD="aapt package -f -m $RENAME_OPTS -J gen_r -M $MANIFEST -I libs/android.jar -F bin/app.unsigned.apk --min-sdk-version 26 --target-sdk-version ${TARGET_SDK:-36} --version-code ${VERSION_CODE} --version-name ${VERSION_NAME} --auto-add-overlay"
+    AAPT_CMD="aapt package -f -m -0 rfs $RENAME_OPTS -J gen_r -M $MANIFEST -I libs/android.jar -F bin/app.unsigned.apk --min-sdk-version 26 --target-sdk-version ${TARGET_SDK:-36} --version-code ${VERSION_CODE} --version-name ${VERSION_NAME} --auto-add-overlay"
     for aar_name in $AAR_RES; do
         if [ -d "build/extracted_aars/${aar_name}/res" ]; then
             # Legacy aapt rejects the <id name="x"/> shorthand; rewrite it to <item type="id" name="x"/> in a copy.
@@ -130,7 +132,7 @@ else
     done
     AAPT_CMD="$AAPT_CMD -S $RES_DIR"
     if [ -d "app/src/main/assets" ]; then
-        AAPT_CMD="$AAPT_CMD -A app/src/main/assets"
+        AAPT_CMD="$AAPT_CMD -A app/src/main/assets -A build/rootfs_assets"
     fi
     if [ -n "$EXTRA_PKGS" ]; then
         AAPT_CMD="$AAPT_CMD --extra-packages $EXTRA_PKGS"
@@ -177,17 +179,17 @@ if [ -d bin/res_extracted ]; then
 fi
 
 echo "=== Adding DEX files to APK ==="
-./fetch_bootstrap.sh
+./fetch_bootstrap.sh aarch64
 # libtermux.so is built from source (app/src/main/cpp, same flags as CMakeLists.txt); arm64 only.
 echo "=== Compiling libtermux.so (PTY JNI, clang) ==="
 mkdir -p app/src/main/jniLibs/arm64-v8a
 clang++ -std=c++17 -shared -fPIC -O2 -fstack-protector-strong -fno-exceptions -fno-rtti -nostdlib++ -Wall -Wextra -Wno-unused-parameter \
   app/src/main/cpp/termux.cpp -o app/src/main/jniLibs/arm64-v8a/libtermux.so -llog
-# Add native libraries (e.g. libtermux.so) into lib/ in the APK
-if [ -d "app/src/main/jniLibs" ]; then
+# Add native libraries (arm64-v8a only) into lib/ in the APK
+if [ -d "app/src/main/jniLibs/arm64-v8a" ]; then
     echo "=== Adding native libraries to APK ==="
-    mkdir -p lib
-    cp -r app/src/main/jniLibs/* lib/
+    rm -rf lib && mkdir -p lib/arm64-v8a
+    cp -r app/src/main/jniLibs/arm64-v8a/* lib/arm64-v8a/
     zip -r -0 bin/app.unsigned.apk lib/
     rm -rf lib
 fi

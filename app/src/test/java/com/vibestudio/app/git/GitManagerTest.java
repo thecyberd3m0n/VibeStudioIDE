@@ -94,7 +94,7 @@ public class GitManagerTest {
 
     @Test
     public void testIsGitUserConfiguredWithMockGitconfig() throws IOException {
-        File homeDir = new File(context.getFilesDir(), "home");
+        File homeDir = new File(context.getFilesDir(), "debian-fs/home/dev");
         if (!homeDir.exists()) homeDir.mkdirs();
         File gitConfigFile = new File(homeDir, ".gitconfig");
 
@@ -109,7 +109,7 @@ public class GitManagerTest {
 
     @Test
     public void testIsSshKeyConfiguredWithMockSshDir() throws IOException {
-        File homeDir = new File(context.getFilesDir(), "home");
+        File homeDir = new File(context.getFilesDir(), "debian-fs/home/dev");
         File sshDir = new File(homeDir, ".ssh");
         if (sshDir.exists()) {
             File[] files = sshDir.listFiles();

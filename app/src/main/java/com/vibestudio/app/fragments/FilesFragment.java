@@ -57,8 +57,6 @@ import java.util.List;
 public class FilesFragment extends Fragment implements FileAction.FileActionListener, GitStateChangeListener {
 
     private static final String ARG_CURRENT_PATH = "current_path";
-    private static final String TERMUX_FILES_ROOT = "/data/data/com.termux/files";
-
     private File mRootDir;
     private File mHomeDir;
     private File mCurrentDir;
@@ -141,16 +139,9 @@ public class FilesFragment extends Fragment implements FileAction.FileActionList
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        File appFilesDir = requireContext().getApplicationContext().getFilesDir();
-        File termuxFilesRoot = new File(TERMUX_FILES_ROOT);
-
-        if (termuxFilesRoot.exists()) {
-            mRootDir = termuxFilesRoot;
-            mHomeDir = new File(termuxFilesRoot, "home");
-        } else {
-            mRootDir = appFilesDir;
-            mHomeDir = new File(appFilesDir, "home");
-        }
+        File debianFs = new File(requireContext().getApplicationContext().getFilesDir(), "debian-fs");
+        mRootDir = debianFs;
+        mHomeDir = new File(debianFs, "home/dev");
 
         if (!mHomeDir.exists()) {
             mHomeDir.mkdirs();

@@ -1,0 +1,81 @@
+name: Debian rootfs asset pack
+
+on:
+  workflow_dispatch:
+    inputs:
+      snapshot:
+        description: 'snapshot.debian.org timestamp (e.g. 20250101T000000Z), empty = latest'
+        required: false
+      rev:
+        description: 'rootfs revision'
+        default: '1'
+  push:
+    branches: [ 'feature/debian-rootfs-pad' ]
+    tags: [ 'rootfs-v*' ]
+    paths: [ 'tools/build-rootfs.sh', '.github/workflows/debian-rootfs.yml' ]
+
+permissions:
+  contents: write
+
+jobs:
+  rootfs:
+    name: Build rootfs (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          - arch: amd64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tooling
+        run: sudo apt-get update && sudo apt-get install -y debootstrap
+
+      - name: Build rootfs
+        env:
+          ARCH: ${{ matrix.arch }}
+          SNAPSHOT: ${{ inputs.snapshot }}
+          ROOTFS_REV: ${{ inputs.rev || '1' }}
+        run: sudo -E tools/build-rootfs.sh "$PWD/out"
+
+      - name: Verify (git + ssh + apt present)
+        run: |
+          mkdir v && sudo tar -xzf "out/debian-rootfs-${{ matrix.arch }}.rfs" -C v
+          sudo mount --bind /dev v/dev
+          sudo mount -t proc proc v/proc
+          sudo chroot v git --version
+          for r in nodesource adoptium microsoft; do
+            test -s v/etc/apt/keyrings/$r.gpg && test -s v/etc/apt/sources.list.d/$r.list
+          done
+          sudo chroot v apt-cache policy nodejs temurin-21-jdk dotnet-sdk-10.0 | grep -E "^[a-z]|Candidate"
+          sudo chroot v ssh -V
+          sudo chroot v ssh-keygen -? 2>&1 | head -1 || true
+          sudo chroot v python3 --version
+          sudo chroot v pip3 --version
+          sudo chroot v apt-get --version | head -1
+          (cd out && sha256sum -c *.sha256)
+          sudo umount v/proc v/dev
+          sudo rm -rf v
+
+      - name: Place into asset pack module
+        run: |
+          cp "out/debian-rootfs-${{ matrix.arch }}.rfs" "out/debian-rootfs-${{ matrix.arch }}.rfs.sha256" \
+             "out/rootfs_version-${{ matrix.arch }}.txt" debian_rootfs/src/main/assets/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debian-rootfs-${{ matrix.arch }}
+          path: |
+            out/*
+          retention-days: 30
+
+      - name: Attach to GitHub release
+        if: startsWith(github.ref, 'refs/tags/rootfs-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*

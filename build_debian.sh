@@ -106,7 +106,7 @@ if false; then  # Debian aapt2 (2.19) cannot compile to a directory; use legacy 
 
     AAPT2_LINK_CMD="aapt2 link $RENAME_OPTS -o bin/app.unsigned.apk -I libs/android.jar --manifest $MANIFEST --min-sdk-version 26 --target-sdk-version ${TARGET_SDK:-36} --version-code ${VERSION_CODE} --version-name ${VERSION_NAME} --replace-version --java gen_r --auto-add-overlay"
     if [ -d "app/src/main/assets" ]; then
-        AAPT2_LINK_CMD="$AAPT2_LINK_CMD -A app/src/main/assets"
+        AAPT2_LINK_CMD="$AAPT2_LINK_CMD -A app/src/main/assets"; [ -d app/src/debug/assets ] && AAPT2_LINK_CMD="$AAPT2_LINK_CMD -A app/src/debug/assets"
     fi
     if [ -n "$EXTRA_PKGS" ]; then
         AAPT2_LINK_CMD="$AAPT2_LINK_CMD --extra-packages $EXTRA_PKGS"
@@ -130,7 +130,7 @@ else
     done
     AAPT_CMD="$AAPT_CMD -S $RES_DIR"
     if [ -d "app/src/main/assets" ]; then
-        AAPT_CMD="$AAPT_CMD -A app/src/main/assets"
+        AAPT_CMD="$AAPT_CMD -A app/src/main/assets"; [ -d app/src/debug/assets ] && AAPT_CMD="$AAPT_CMD -A app/src/debug/assets"
     fi
     if [ -n "$EXTRA_PKGS" ]; then
         AAPT_CMD="$AAPT_CMD --extra-packages $EXTRA_PKGS"
