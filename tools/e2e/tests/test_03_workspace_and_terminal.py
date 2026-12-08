@@ -93,6 +93,8 @@ def test_terminal_pixel(devices: dict[str, AdbDevice], cfg: dict[str, Any]) -> d
 
 @e2e_test("VS-03-emulator", "Launcher opens Terminal tab and starts TerminalService FGS on Pixel Fold emulator", tags=("terminal", "emulator", "x86_64"))
 def test_terminal_emulator(devices: dict[str, AdbDevice], cfg: dict[str, Any]) -> dict[str, Any]:
+    if "emulator" not in devices:
+        raise SkipTest("emulator role is not connected")
     return _run_terminal_tab_test(devices["emulator"], cfg)
 
 
@@ -103,4 +105,6 @@ def test_background_resume_pixel(devices: dict[str, AdbDevice], cfg: dict[str, A
 
 @e2e_test("VS-04-emulator", "Background and resume preserves VibeStudio without crash on Pixel Fold emulator", tags=("lifecycle", "emulator", "x86_64"))
 def test_background_resume_emulator(devices: dict[str, AdbDevice], cfg: dict[str, Any]) -> dict[str, Any]:
+    if "emulator" not in devices:
+        raise SkipTest("emulator role is not connected")
     return _run_background_resume_test(devices["emulator"], cfg)

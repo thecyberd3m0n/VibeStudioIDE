@@ -19,16 +19,16 @@ public class PathResolver {
 
         if (homePath == null || homePath.trim().isEmpty()) {
             if (context != null) {
-                homePath = new File(context.getFilesDir(), "home").getAbsolutePath();
+                homePath = new File(context.getFilesDir(), "debian-fs/home/dev").getAbsolutePath();
             } else {
-                File vibeHomeUser0 = new File("/data/user/0/com.vibestudio.app/files/home");
-                File vibeHomeData = new File("/data/data/com.vibestudio.app/files/home");
+                File vibeHomeUser0 = new File("/data/user/0/com.vibestudio.app/files/debian-fs/home/dev");
+                File vibeHomeData = new File("/data/data/com.vibestudio.app/files/debian-fs/home/dev");
                 if (vibeHomeUser0.exists()) {
                     homePath = vibeHomeUser0.getAbsolutePath();
                 } else if (vibeHomeData.exists()) {
                     homePath = vibeHomeData.getAbsolutePath();
                 } else {
-                    homePath = "/data/user/0/com.vibestudio.app/files/home";
+                    homePath = "/data/user/0/com.vibestudio.app/files/debian-fs/home/dev";
                 }
             }
         }
@@ -40,6 +40,8 @@ public class PathResolver {
         String trimmed = pathArg.trim();
         if (trimmed.startsWith("~")) {
             trimmed = homePath + trimmed.substring(1);
+        } else if (trimmed.equals("/home/dev") || trimmed.startsWith("/home/dev/")) {
+            trimmed = homePath + trimmed.substring("/home/dev".length());
         }
 
         File f = new File(trimmed);

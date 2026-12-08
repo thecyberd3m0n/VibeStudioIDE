@@ -19,7 +19,8 @@
     },
     "emulator": {
       "serial": "",
-      "model_contains": "sdk_gphone64_x86_64"
+      "model_contains": "sdk_gphone64_x86_64",
+      "optional": true
     }
   }
 }

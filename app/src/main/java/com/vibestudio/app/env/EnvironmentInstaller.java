@@ -176,7 +176,18 @@ File tmp = new File(getFilesDir(), "proot-tmp");
         int rc = runInDebian(libDir, shim, tmp, deb, script);
         if (rc != 0) throw new IllegalStateException("Debian setup failed, exit=" + rc);
 
-        // Legacy Termux prefix (files/usr) is dead weight once Debian works. Runs only after a successful install; $HOME is never touched.
+        // Move legacy Termux home (files/home) into Debian /home/dev so user files survive with no old copies left behind.
+        File legacyHome = new File(getFilesDir(), "home");
+        File newHome = new File(deb, "home/dev");
+        newHome.mkdirs();
+        if (legacyHome.isDirectory() && !legacyHome.getCanonicalFile().equals(newHome.getCanonicalFile())) {
+            appendLog("[debian] moving legacy home " + legacyHome + " -> " + newHome);
+            moveDirContents(legacyHome.toPath(), newHome.toPath());
+            java.nio.file.Files.deleteIfExists(legacyHome.toPath());
+            appendLog("[debian] legacy home moved and removed");
+        }
+
+        // Legacy Termux prefix (files/usr) is dead weight once Debian works. Runs only after a successful install.
         File legacyUsr = new File(getFilesDir(), "usr");
         if (legacyUsr.exists()) {
             appendLog("[debian] removing legacy Termux prefix " + legacyUsr);
@@ -196,7 +207,31 @@ File tmp = new File(getFilesDir(), "proot-tmp");
             }
 
         }
+        for (File legacy : new File[]{
+                new File(getFilesDir(), "h"), new File(getFilesDir(), "u"), new File(getFilesDir(), ".bootstrap_ok"),
+                new File(getDataDir(), "h"), new File(getDataDir(), "u")}) {
+            try { java.nio.file.Files.deleteIfExists(legacy.toPath()); } catch (java.io.IOException ignored) {}
+        }
         mDbHelper.setEnvInitialized(true);
+    }
+
+    private static void moveDirContents(java.nio.file.Path srcDir, java.nio.file.Path dstDir) throws java.io.IOException {
+        java.nio.file.Files.createDirectories(dstDir);
+        try (java.nio.file.DirectoryStream<java.nio.file.Path> entries = java.nio.file.Files.newDirectoryStream(srcDir)) {
+            for (java.nio.file.Path src : entries) {
+                java.nio.file.Path dst = dstDir.resolve(src.getFileName());
+                boolean srcIsDir = java.nio.file.Files.isDirectory(src, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+                boolean dstExists = java.nio.file.Files.exists(dst, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+                boolean dstIsDir = java.nio.file.Files.isDirectory(dst, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+                if (srcIsDir && dstIsDir) {
+                    moveDirContents(src, dst);
+                    java.nio.file.Files.deleteIfExists(src);
+                } else {
+                    if (dstExists && !dstIsDir) java.nio.file.Files.delete(dst);
+                    java.nio.file.Files.move(src, dst, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        }
     }
 
 }

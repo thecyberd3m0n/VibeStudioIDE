@@ -436,7 +436,7 @@ public class GitManager {
     public void setGitCredentials(Context context, String name, String email, File repoDir, GitCallback callback) {
         if (context != null && name != null && email != null) {
             try {
-                File homeDir = new File(context.getFilesDir(), "home");
+                File homeDir = new File(context.getFilesDir(), "debian-fs/home/dev");
                 if (!homeDir.exists()) homeDir.mkdirs();
                 File gitConfig = new File(homeDir, ".gitconfig");
 
@@ -489,18 +489,18 @@ public class GitManager {
     private List<File> getGitConfigCandidateFiles(Context context) {
         List<File> candidates = new ArrayList<>();
         if (context == null) return candidates;
-        candidates.add(new File(context.getFilesDir(), "home/.gitconfig"));
-        candidates.add(new File("/data/data/" + context.getPackageName() + "/files/home/.gitconfig"));
-        candidates.add(new File("/data/user/0/" + context.getPackageName() + "/files/home/.gitconfig"));
+        candidates.add(new File(context.getFilesDir(), "debian-fs/home/dev/.gitconfig"));
+        candidates.add(new File("/data/data/" + context.getPackageName() + "/files/debian-fs/home/dev/.gitconfig"));
+        candidates.add(new File("/data/user/0/" + context.getPackageName() + "/files/debian-fs/home/dev/.gitconfig"));
         return candidates;
     }
 
     private List<File> getSshCandidateDirs(Context context) {
         List<File> candidates = new ArrayList<>();
         if (context == null) return candidates;
-        candidates.add(new File(context.getFilesDir(), "home/.ssh"));
-        candidates.add(new File("/data/data/" + context.getPackageName() + "/files/home/.ssh"));
-        candidates.add(new File("/data/user/0/" + context.getPackageName() + "/files/home/.ssh"));
+        candidates.add(new File(context.getFilesDir(), "debian-fs/home/dev/.ssh"));
+        candidates.add(new File("/data/data/" + context.getPackageName() + "/files/debian-fs/home/dev/.ssh"));
+        candidates.add(new File("/data/user/0/" + context.getPackageName() + "/files/debian-fs/home/dev/.ssh"));
         return candidates;
     }
 

@@ -151,12 +151,22 @@ public class TerminalSessionManager {
 
         try {
             File filesDir = context.getApplicationContext().getFilesDir();
-            File homeDir = new File(filesDir, "home");
+            // Debian rootfs under proot: every PTY runs inside the guest with /home/dev as HOME.
+            File debianFs = new File(filesDir, "debian-fs");
+            File homeDir = new File(debianFs, "home/dev");
             if (!homeDir.exists()) homeDir.mkdirs();
 
-            // Debian rootfs under proot: every PTY runs inside the guest.
-            File debianFs = new File(filesDir, "debian-fs");
-            String cwd = (initialCwd != null && new File(initialCwd).isDirectory()) ? initialCwd : homeDir.getAbsolutePath();
+            String debRoot = debianFs.getAbsolutePath();
+            String cwd = "/home/dev";
+            if (initialCwd != null && new File(initialCwd).isDirectory()) {
+                if (initialCwd.equals(debRoot)) {
+                    cwd = "/";
+                } else if (initialCwd.startsWith(debRoot + "/")) {
+                    cwd = initialCwd.substring(debRoot.length());
+                } else {
+                    cwd = initialCwd;
+                }
+            }
             boolean managed = logLabel != null;
             String libDir = context.getApplicationInfo().nativeLibraryDir;
             File tmpDir = new File(filesDir, "tmp");
@@ -165,13 +175,13 @@ public class TerminalSessionManager {
             File prootTmp = new File(filesDir, "proot-tmp");
             prootTmp.mkdirs();
             String shellPath = new File(libDir, "libproot.so").getAbsolutePath();
-            String[] args = new String[]{"-0", "--link2symlink", "-r", debianFs.getAbsolutePath(),
+            String[] args = new String[]{"-0", "--link2symlink", "-r", debRoot,
                     "-b", "/dev", "-b", "/proc", "-b", "/sys",
                     "-b", homeDir.getAbsolutePath() + ":" + homeDir.getAbsolutePath(),
                     "-b", tmpDir.getAbsolutePath() + ":/tmp",
                     "-w", cwd,
                     "/usr/bin/env", "-i",
-                    "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + homeDir.getAbsolutePath(), "USER=dev", "LOGNAME=dev",
+                    "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=/home/dev", "USER=dev", "LOGNAME=dev",
                     "TMPDIR=/tmp", "TERM=xterm-256color", "LANG=C.UTF-8",
 
                     "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o StrictHostKeyChecking=no",

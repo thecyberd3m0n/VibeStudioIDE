@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from android_e2e import AdbDevice, LogcatWatcher, e2e_test, inspect_top_activity
+from android_e2e import AdbDevice, LogcatWatcher, SkipTest, e2e_test, inspect_top_activity
 
 
 def _run_onboarding_install(dev: AdbDevice, cfg: dict[str, Any], timeout_s: float = 180.0) -> dict[str, Any]:
@@ -68,4 +68,6 @@ def test_onboarding_pixel8a(devices: dict[str, AdbDevice], cfg: dict[str, Any]) 
 
 @e2e_test("VS-02-emulator", "Clean onboarding installs Debian rootfs on Pixel Fold emulator (x86_64)", tags=("onboarding", "emulator", "x86_64"))
 def test_onboarding_emulator(devices: dict[str, AdbDevice], cfg: dict[str, Any]) -> dict[str, Any]:
+    if "emulator" not in devices:
+        raise SkipTest("emulator role is not connected")
     return _run_onboarding_install(devices["emulator"], cfg)

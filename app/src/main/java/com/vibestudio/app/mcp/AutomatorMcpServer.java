@@ -189,7 +189,7 @@ public class AutomatorMcpServer implements McpServer {
                 Object p = arguments == null ? null : arguments.get("path");
                 if (p == null) return McpToolResult.error("Missing 'path'");
                 java.io.File apk = new java.io.File(String.valueOf(p));
-                if (!apk.isAbsolute()) apk = new java.io.File(new java.io.File(context.getFilesDir(), "home"), apk.getPath());
+                if (!apk.isAbsolute()) apk = new java.io.File(new java.io.File(context.getFilesDir(), "debian-fs/home/dev"), apk.getPath());
                 if (!apk.canRead()) return McpToolResult.error("APK not readable: " + apk);
                 final String[] iok = new String[1], ierr = new String[1];
                 final CountDownLatch ilatch = new CountDownLatch(1);
