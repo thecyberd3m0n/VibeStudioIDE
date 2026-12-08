@@ -1,8 +1,8 @@
 name: Release
 
-# Builds a signed release APK whenever a version tag (vX.Y.Z) is pushed and
-# attaches it to a GitHub Release. The APK is always signed with the same
-# keystore, provided through repository secrets (see README "Releasing").
+# Builds signed release APKs (aarch64 + x86_64) whenever a version tag (vX.Y.Z)
+# is pushed and attaches them to a GitHub Release. APKs are always signed with
+# the same keystore, provided through repository secrets (see README "Releasing").
 
 on:
   push:
@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   release:
-    name: Build & publish signed APK
+    name: Build & publish signed APKs
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -83,42 +83,62 @@ jobs:
         with:
           cache-read-only: true
 
-      - name: Build signed release APK
+      - name: Build, verify & package signed release APKs (aarch64 + x86_64)
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease -PtargetArch=arm64 --stacktrace
-
-      - name: Verify signature & prepare artifacts
-        id: artifacts
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          ARCH: aarch64
         run: |
-          APK=$(ls app/build/outputs/apk/release/*.apk | grep -v unsigned | head -n 1)
-          if [ -z "$APK" ]; then
-            echo "::error::No signed release APK found in app/build/outputs/apk/release/"
-            ls -la app/build/outputs/apk/release/ || true
-            exit 1
-          fi
-          if ! unzip -l "$APK" | grep -q 'assets/debian-rootfs-arm64.rfs$'; then
-            echo "::error::Release APK is missing bundled assets/debian-rootfs-arm64.rfs!"
-            exit 1
-          fi
+          set -euo pipefail
           APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/apksigner
-          CERTS=$("$APKSIGNER" verify --print-certs "$APK")
-          echo "$CERTS"
-          if echo "$CERTS" | grep -q "Android Debug"; then
-            echo "::error::Release APK is signed with the debug key — release signing config was not applied."
-            exit 1
-          fi
           mkdir -p dist
-          OUT="dist/VibeStudio-${VERSION}-${ARCH}.apk"
-          cp "$APK" "$OUT"
-          (cd dist && sha256sum "VibeStudio-${VERSION}-${ARCH}.apk" > "VibeStudio-${VERSION}-${ARCH}.apk.sha256")
-          echo "apk=$OUT" >> "$GITHUB_OUTPUT"
+
+          for spec in "arm64:aarch64:arm64-v8a:amd64:x86_64" "amd64:x86_64:x86_64:arm64:arm64-v8a"; do
+            IFS=: read -r target_arch arch_label abi other_arch other_abi <<< "$spec"
+            echo "::group::Build & verify ${arch_label} (-PtargetArch=${target_arch})"
+            ./gradlew :app:assembleRelease -PtargetArch="$target_arch" --stacktrace
+
+            APK=$(ls app/build/outputs/apk/release/*.apk | grep -v unsigned | head -n 1)
+            if [ -z "$APK" ]; then
+              echo "::error::No signed release APK found for ${arch_label} in app/build/outputs/apk/release/"
+              ls -la app/build/outputs/apk/release/ || true
+              exit 1
+            fi
+
+            CONTENTS=$(unzip -l "$APK")
+            if ! echo "$CONTENTS" | grep -q "assets/debian-rootfs-${target_arch}.rfs$"; then
+              echo "::error::Release APK (${arch_label}) is missing assets/debian-rootfs-${target_arch}.rfs!"
+              exit 1
+            fi
+            if echo "$CONTENTS" | grep -q "assets/debian-rootfs-${other_arch}.rfs$"; then
+              echo "::error::Release APK (${arch_label}) unexpectedly contains assets/debian-rootfs-${other_arch}.rfs!"
+              exit 1
+            fi
+            if ! echo "$CONTENTS" | grep -q "lib/${abi}/libproot.so$"; then
+              echo "::error::Release APK (${arch_label}) is missing lib/${abi}/libproot.so!"
+              exit 1
+            fi
+            if echo "$CONTENTS" | grep -q "lib/${other_abi}/"; then
+              echo "::error::Release APK (${arch_label}) unexpectedly contains lib/${other_abi}/ native libraries!"
+              exit 1
+            fi
+
+            CERTS=$("$APKSIGNER" verify --print-certs "$APK")
+            echo "$CERTS"
+            if echo "$CERTS" | grep -q "Android Debug"; then
+              echo "::error::Release APK (${arch_label}) is signed with the debug key — release signing config was not applied."
+              exit 1
+            fi
+
+            OUT="dist/VibeStudio-${VERSION}-${arch_label}.apk"
+            cp "$APK" "$OUT"
+            (cd dist && sha256sum "VibeStudio-${VERSION}-${arch_label}.apk" > "VibeStudio-${VERSION}-${arch_label}.apk.sha256")
+            echo "::endgroup::"
+          done
+
+          ls -lh dist/
 
       - name: Extract release notes from CHANGELOG.md
         env:
