@@ -19,24 +19,33 @@ permissions:
 
 jobs:
   rootfs:
-    name: Build rootfs & asset pack payload
-    runs-on: ubuntu-24.04-arm   # native arm64: no qemu needed
+    name: Build rootfs (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          - arch: amd64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
       - name: Install tooling
-        run: sudo apt-get update && sudo apt-get install -y debootstrap zstd
+        run: sudo apt-get update && sudo apt-get install -y debootstrap
 
       - name: Build rootfs
         env:
+          ARCH: ${{ matrix.arch }}
           SNAPSHOT: ${{ inputs.snapshot }}
           ROOTFS_REV: ${{ inputs.rev || '1' }}
         run: sudo -E tools/build-rootfs.sh "$PWD/out"
 
       - name: Verify (git + ssh + apt present)
         run: |
-          mkdir v && sudo tar --zstd -xf out/debian-bookworm-arm64.tar.zst -C v
+          mkdir v && sudo tar -xzf "out/debian-rootfs-${{ matrix.arch }}.rfs" -C v
           sudo mount --bind /dev v/dev
           sudo mount -t proc proc v/proc
           sudo chroot v git --version
@@ -45,7 +54,7 @@ jobs:
           done
           sudo chroot v apt-cache policy nodejs temurin-21-jdk dotnet-sdk-10.0 | grep -E "^[a-z]|Candidate"
           sudo chroot v ssh -V
-          sudo chroot v ssh-keygen -?  2>&1 | head -1 || true
+          sudo chroot v ssh-keygen -? 2>&1 | head -1 || true
           sudo chroot v python3 --version
           sudo chroot v pip3 --version
           sudo chroot v apt-get --version | head -1
@@ -55,12 +64,12 @@ jobs:
 
       - name: Place into asset pack module
         run: |
-          cp out/debian-bookworm-arm64.tar.zst out/debian-bookworm-arm64.tar.zst.sha256 \
-             out/rootfs_version.txt debian_rootfs/src/main/assets/
+          cp "out/debian-rootfs-${{ matrix.arch }}.rfs" "out/debian-rootfs-${{ matrix.arch }}.rfs.sha256" \
+             "out/rootfs_version-${{ matrix.arch }}.txt" debian_rootfs/src/main/assets/
 
       - uses: actions/upload-artifact@v4
         with:
-          name: debian-rootfs
+          name: debian-rootfs-${{ matrix.arch }}
           path: |
             out/*
           retention-days: 30

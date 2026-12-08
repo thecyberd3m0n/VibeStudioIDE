@@ -10,7 +10,6 @@ public class EnvironmentInstaller {
     public interface Listener { void onLog(String line); void onStatus(String message, String colorHex); }
 
     private static final String TAG = "EnvironmentInstaller";
-    private static final String ROOTFS_ASSET = "debian-rootfs.rfs";
     private final Context ctx;
     private final DatabaseHelper mDbHelper;
     private final Listener listener;
@@ -31,6 +30,11 @@ public class EnvironmentInstaller {
     private String getPackageName() { return ctx.getPackageName(); }
     private Context getApplicationContext() { return ctx; }
 
+    private String rootfsAssetName() {
+        String arch = new File(ctx.getApplicationInfo().nativeLibraryDir).getName().equals("x86_64") ? "amd64" : "arm64";
+        return "debian-rootfs-" + arch + ".rfs";
+    }
+
     private static String[] debianEnv(File shim, File libDir, File tmp) {
         return new String[]{"LD_LIBRARY_PATH=" + shim + ":" + libDir, "PROOT_LOADER=" + new File(libDir, "libprootloader.so"), "PROOT_TMP_DIR=" + tmp};
     }
@@ -38,12 +42,13 @@ public class EnvironmentInstaller {
     /** Extracts the rootfs (gzip tar, .rfs so aapt does not unpack it) (GNU/pax tar subset) bundled in the APK assets. Nothing is downloaded: the archive is
      *  verified against its bundled sha256 before a single byte is unpacked. */
     private void extractBundledRootfs(File dest) throws Exception {
+        String asset = rootfsAssetName();
         String expected;
-        try (java.io.InputStream s = getAssets().open(ROOTFS_ASSET + ".sha256")) {
+        try (java.io.InputStream s = getAssets().open(asset + ".sha256")) {
             expected = new String(s.readAllBytes(), "UTF-8").trim().split("\\s+")[0];
         }
         java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
-        try (java.io.InputStream s = getAssets().open(ROOTFS_ASSET)) {
+        try (java.io.InputStream s = getAssets().open(asset)) {
             byte[] buf = new byte[1 << 16];
             for (int n; (n = s.read(buf)) > 0; ) md.update(buf, 0, n);
         }
@@ -53,7 +58,7 @@ public class EnvironmentInstaller {
         dest.mkdirs();
         String canon = dest.getCanonicalPath();
         int files = 0, links = 0;
-        try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(new java.util.zip.GZIPInputStream(getAssets().open(ROOTFS_ASSET), 1 << 16), 1 << 16))) {
+        try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(new java.util.zip.GZIPInputStream(getAssets().open(asset), 1 << 16), 1 << 16))) {
 
             byte[] h = new byte[512];
             String longName = null, longLink = null;
