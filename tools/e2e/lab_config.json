@@ -1,0 +1,25 @@
+{
+  "app_id": "com.vibestudio.app",
+  "apk_path": "../../app/build/outputs/apk/debug/app-debug.apk",
+  "launch_activity": ".activity.OnboardingActivity",
+  "primary_role": "pixel",
+  "suite": "tests",
+  "crash_patterns": [
+    "CrashActivity",
+    "com\\.vibestudio\\.app:crash_process"
+  ],
+  "services": [
+    ".service.TerminalService",
+    ".service.McpService"
+  ],
+  "devices": {
+    "pixel": {
+      "serial": "",
+      "model_contains": "Pixel_8a"
+    },
+    "emulator": {
+      "serial": "",
+      "model_contains": "sdk_gphone64_x86_64"
+    }
+  }
+}
