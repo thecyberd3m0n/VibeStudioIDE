@@ -19,7 +19,6 @@ concurrency:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   build:
@@ -48,8 +47,6 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Build debug APK
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: ./gradlew :app:assembleDebug -PtargetArch=arm64 --stacktrace
 
       # Unit tests are not run here: app/src/test does not compile under Gradle yet

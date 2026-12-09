@@ -11,7 +11,6 @@ on:
 
 permissions:
   contents: write
-  actions: read
 
 jobs:
   release:
@@ -85,7 +84,6 @@ jobs:
 
       - name: Build, verify & package signed release APKs (aarch64 + x86_64)
         env:
-          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
