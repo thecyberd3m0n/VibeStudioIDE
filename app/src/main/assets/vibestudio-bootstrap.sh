@@ -15,6 +15,9 @@ passwd -d dev
 mkdir -p /etc/sudoers.d
 echo 'dev ALL=(ALL:ALL) NOPASSWD: ALL' > /etc/sudoers.d/dev
 chmod 0440 /etc/sudoers.d/dev
+chmod 4755 /usr/bin/sudo
+mkdir -p /etc/apt/apt.conf.d
+echo 'DPkg::Post-Invoke { "chmod 4755 /usr/bin/sudo 2>/dev/null || true"; };' > /etc/apt/apt.conf.d/99vibestudio-sudo
 id dev
 
 echo "[vibestudio-bootstrap] Environment setup completed!"

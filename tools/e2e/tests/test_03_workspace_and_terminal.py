@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import base64
+import re
 import shlex
 import time
 from typing import Any
@@ -112,12 +112,29 @@ def test_background_resume_emulator(devices: dict[str, AdbDevice], cfg: dict[str
     return _run_background_resume_test(devices["emulator"], cfg)
 
 
+def _type_cmd(dev: AdbDevice, cmd: str, settle_s: float = 0.4) -> None:
+    dev.input_text(cmd)
+    time.sleep(settle_s)
+    dev.keyevent("KEYCODE_ENTER")
+
+
+def _wait_for_file(dev: AdbDevice, app_id: str, rel_path: str, timeout_s: float) -> str:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        proc = dev.run("shell", f"run-as {shlex.quote(app_id)} cat {shlex.quote(rel_path)}", timeout=15.0)
+        if proc.returncode == 0 and proc.stdout.strip():
+            return proc.stdout.strip()
+        time.sleep(2.0)
+    return ""
+
+
 def _run_sudo_apt_test(dev: AdbDevice, cfg: dict[str, Any]) -> dict[str, Any]:
     app_id = cfg["app_id"]
     crash_patterns = tuple(cfg.get("crash_patterns", []))
-    result_rel = "files/debian-fs/home/dev/.sudo_apt_e2e_result.txt"
-
-    dev.run("shell", f"run-as {shlex.quote(app_id)} rm -f {shlex.quote(result_rel)}", timeout=15.0)
+    home_rel = "files/debian-fs/home/dev"
+    markers = [".e2e_user", ".e2e_uid", ".e2e_sudo_uid", ".e2e_no_sudo_rc", ".e2e_updated", ".e2e_mvn_ver"]
+    rm_args = " ".join(shlex.quote(f"{home_rel}/{m}") for m in markers)
+    dev.run("shell", f"run-as {shlex.quote(app_id)} rm -f {rm_args}", timeout=15.0)
 
     with LogcatWatcher(dev, app_id=app_id, extra_fatal_patterns=crash_patterns) as log:
         top = _cold_launch(dev, cfg, settle_s=2.5)
@@ -131,49 +148,81 @@ def _run_sudo_apt_test(dev: AdbDevice, cfg: dict[str, Any]) -> dict[str, Any]:
         dev.tap_node(timeout=10.0, short_id="btn_launch_terminal")
         term_node = dev.wait_for_node(timeout=15.0, short_id="terminal_view")
         dev.tap(*term_node.center)
-        time.sleep(2.5)
+        time.sleep(3.0)
 
-        script = "\n".join(
-            [
-                'OUT=/home/dev/.sudo_apt_e2e_result.txt',
-                'TMP=/home/dev/.sudo_apt_e2e_result.tmp',
-                'rm -f "$OUT" "$TMP"',
-                'echo "DEV_UID=$(id -u)" > "$TMP"',
-                'echo "SUDO_UID=$(sudo id -u 2>&1)" >> "$TMP"',
-                'apt-get install -y gh >/dev/null 2>&1; echo "NO_SUDO_RC=$?" >> "$TMP"',
-                'sudo apt-get update >/dev/null 2>&1 && sudo apt-get install -y gh >/dev/null 2>&1; echo "SUDO_APT_RC=$?" >> "$TMP"',
-                'echo "GH_VER=$(gh --version 2>&1 | head -n 1)" >> "$TMP"',
-                'echo "DONE=1" >> "$TMP"',
-                'mv "$TMP" "$OUT"',
-            ]
+        # 1. Verify default shell is non-root dev (uid 1000) and sudo elevates to uid 0
+        _type_cmd(dev, "whoami > .e2e_user && id -u > .e2e_uid && sudo id -u > .e2e_sudo_uid")
+        sudo_uid = _wait_for_file(dev, app_id, f"{home_rel}/.e2e_sudo_uid", timeout_s=30.0)
+        dev_user = _wait_for_file(dev, app_id, f"{home_rel}/.e2e_user", timeout_s=10.0)
+        dev_uid = _wait_for_file(dev, app_id, f"{home_rel}/.e2e_uid", timeout_s=10.0)
+
+        assert dev_user == "dev", f"Expected default shell user 'dev', got: {dev_user!r}"
+        assert dev_uid == "1000", f"Expected dev UID 1000, got: {dev_uid!r}"
+        assert sudo_uid == "0", f"Expected sudo UID 0, got: {sudo_uid!r}"
+
+        # 2. Verify non-root dev is rejected by dpkg without sudo (lowered permissions)
+        _type_cmd(dev, "dpkg --configure -a 2> .e2e_no_sudo_rc")
+        no_sudo_err = _wait_for_file(dev, app_id, f"{home_rel}/.e2e_no_sudo_rc", timeout_s=20.0)
+        assert "superuser privilege" in no_sudo_err or "Permission denied" in no_sudo_err, (
+            f"Expected dpkg without sudo to be denied as dev, got: {no_sudo_err!r}"
         )
-        encoded = base64.b64encode(script.encode("utf-8")).decode("ascii")
-        dev.input_text(f"echo {encoded} | base64 -d | bash")
-        time.sleep(0.4)
-        dev.keyevent("KEYCODE_ENTER")
 
-        deadline = time.monotonic() + 120.0
-        result_text = ""
+        # 3. Update apt indices and naturally run `sudo apt install maven`, confirming [Y/n]
+        _type_cmd(dev, "sudo apt update && echo ok > .e2e_updated")
+        updated = _wait_for_file(dev, app_id, f"{home_rel}/.e2e_updated", timeout_s=90.0)
+        assert updated == "ok", "Timed out waiting for sudo apt update"
+
+        _type_cmd(dev, "sudo apt install maven")
+        time.sleep(10.0)
+        _type_cmd(dev, "y")
+
+        # Wait until dpkg marks maven as `install ok installed` (fail fast if apt logs an error)
+        deadline = time.monotonic() + 360.0
+        mvn_installed = False
         while time.monotonic() < deadline:
-            proc = dev.run("shell", f"run-as {shlex.quote(app_id)} cat {shlex.quote(result_rel)}", timeout=15.0)
-            if proc.returncode == 0 and "DONE=1" in proc.stdout:
-                result_text = proc.stdout.strip()
+            chk = dev.run(
+                "shell",
+                f"run-as {shlex.quote(app_id)} grep -A1 '^Package: maven$' files/debian-fs/var/lib/dpkg/status",
+                timeout=15.0,
+            )
+            if chk.returncode == 0 and "install ok installed" in chk.stdout:
+                mvn_installed = True
                 break
-            time.sleep(2.0)
+            hist = dev.run(
+                "shell",
+                f"run-as {shlex.quote(app_id)} cat files/debian-fs/var/log/apt/history.log",
+                timeout=15.0,
+            )
+            if hist.returncode == 0 and "Error:" in hist.stdout:
+                term = dev.run(
+                    "shell",
+                    f"run-as {shlex.quote(app_id)} tail -n 40 files/debian-fs/var/log/apt/term.log",
+                    timeout=15.0,
+                )
+                raise AssertionError(f"`sudo apt install maven` failed:\n{term.stdout}")
+            time.sleep(5.0)
+
+        assert mvn_installed, "Timed out waiting for `sudo apt install maven` to finish installing maven"
+        time.sleep(2.0)
+        _type_cmd(dev, "mvn --version > .e2e_mvn_ver")
+        mvn_ver = _wait_for_file(dev, app_id, f"{home_rel}/.e2e_mvn_ver", timeout_s=30.0)
+        mvn_ready = bool(mvn_ver)
 
         fatals = log.find_fatal_errors()
 
     assert not fatals, f"Fatal errors during sudo apt test: {fatals[:5]}"
-    assert result_text, "Timed out waiting for sudo apt E2E command to complete in Terminal"
-    kv = dict(line.split("=", 1) for line in result_text.splitlines() if "=" in line)
-    assert kv.get("DEV_UID") == "1000", f"Expected dev UID 1000, got: {kv}"
-    assert kv.get("SUDO_UID") == "0", f"Expected sudo UID 0, got: {kv}"
-    assert kv.get("NO_SUDO_RC") != "0", f"Expected apt-get without sudo to fail as dev, got: {kv}"
-    assert kv.get("SUDO_APT_RC") == "0", f"Expected sudo apt-get install -y gh to succeed, got: {kv}"
-    assert (kv.get("GH_VER") or "").startswith("gh version "), f"Expected gh --version output, got: {kv}"
-    return kv
+    assert mvn_ready, "Timed out waiting for `sudo apt install maven` to finish and `mvn --version` to succeed"
+    first_line = re.sub(r"\x1b\[[0-9;]*m", "", mvn_ver.splitlines()[0]).strip()
+    assert first_line.startswith("Apache Maven "), f"Expected Apache Maven version output, got: {mvn_ver!r}"
+    return {
+        "USER": dev_user,
+        "DEV_UID": dev_uid,
+        "SUDO_UID": sudo_uid,
+        "NO_SUDO_ERR": no_sudo_err.splitlines()[0],
+        "MVN_VER": first_line,
+    }
 
 
-@e2e_test("VS-06-sudo-apt-pixel", "dev user elevates via passwordless sudo and installs gh via apt on Pixel 8a", tags=("sudo", "terminal", "pixel", "arm64"))
+@e2e_test("VS-06-sudo-apt-pixel", "dev user elevates via passwordless sudo and runs `sudo apt install maven` on Pixel 8a", tags=("sudo", "terminal", "pixel", "arm64"))
 def test_sudo_apt_pixel(devices: dict[str, AdbDevice], cfg: dict[str, Any]) -> dict[str, Any]:
     return _run_sudo_apt_test(devices["pixel"], cfg)
