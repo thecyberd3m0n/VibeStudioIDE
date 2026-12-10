@@ -23,11 +23,11 @@ android {
     ndkVersion "28.2.13676358"
 
     defaultConfig {
-        applicationId (project.findProperty("appId") ?: "com.vibestudio.app")
+        applicationId (project.findProperty("appId") ?: "com.vibestudioide.app")
         minSdk 26
         targetSdk 36
-        versionCode 19
-        versionName "0.3.5"
+        versionCode 20
+        versionName "0.3.6"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 

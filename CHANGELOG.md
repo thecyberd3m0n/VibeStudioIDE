@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.6]
+### Changed
+- **Google Play Application ID**: Set `applicationId` to `com.vibestudioide.app` in preparation for Google Play Store testing tracks and release.
+
 ## [0.3.5]
 ### Fixed
 - **Debian `sudo` Elevation for `dev` User**: Preserved `setuid`/`setgid` permission bits during Debian rootfs extraction and terminal session startup, set `4755` on `/usr/bin/sudo` during bootstrap, and added `/etc/apt/apt.conf.d/99vibestudio-sudo` (`DPkg::Post-Invoke`) so `sudo` continues working reliably across `apt`/`dpkg` package upgrades while keeping the default shell running as non-root `dev`.
