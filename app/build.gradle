@@ -23,7 +23,7 @@ android {
     ndkVersion "28.2.13676358"
 
     defaultConfig {
-        applicationId (project.findProperty("appId") ?: "com.vibestudioide.app")
+        applicationId (project.findProperty("appId") ?: "dev.vibestudioide.app")
         minSdk 26
         targetSdk 36
         versionCode 20
@@ -48,6 +48,18 @@ android {
             } else {
                 throw new GradleException("Invalid -PtargetArch=${targetArch}; expected arm64, amd64, or all")
             }
+        }
+    }
+
+    flavorDimensions "distribution"
+    productFlavors {
+        dev {
+            dimension "distribution"
+            applicationId (project.findProperty("appId") ?: "dev.vibestudioide.app")
+        }
+        gplay {
+            dimension "distribution"
+            applicationId "com.vibestudioide.app"
         }
     }
 

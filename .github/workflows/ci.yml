@@ -47,7 +47,7 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Build debug APK
-        run: ./gradlew :app:assembleDebug -PtargetArch=arm64 --stacktrace
+        run: ./gradlew :app:assembleDevDebug -PtargetArch=arm64 --stacktrace
 
       # Unit tests are not run here: app/src/test does not compile under Gradle yet
       # (GitConflictParsingTest has a bad static import; OnboardingActivityTest references R.id.step4_layout).
@@ -55,7 +55,7 @@ jobs:
       - name: Name debug APK with architecture
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/*.apk "dist/VibeStudio-debug-${GITHUB_SHA::7}-aarch64.apk"
+          cp app/build/outputs/apk/dev/debug/*.apk "dist/VibeStudio-debug-${GITHUB_SHA::7}-aarch64.apk"
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
