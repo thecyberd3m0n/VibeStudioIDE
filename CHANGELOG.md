@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.5]
+### Fixed
+- **Debian `sudo` Elevation for `dev` User**: Preserved `setuid`/`setgid` permission bits during Debian rootfs extraction and terminal session startup, set `4755` on `/usr/bin/sudo` during bootstrap, and added `/etc/apt/apt.conf.d/99vibestudio-sudo` (`DPkg::Post-Invoke`) so `sudo` continues working reliably across `apt`/`dpkg` package upgrades while keeping the default shell running as non-root `dev`.
+- **Rootfs & Bootstrap Fetch on macOS / Guest Builds**: Updated `fetch_bootstrap.sh` and `tools/fetch-rootfs.sh` to fix Android Studio builds on macOS and fetch the latest `rootfs-v*` release directly without requiring the `gh` CLI.
+
+### Changed
+- **Rootfs Release CI & E2E Coverage**: Published `arm64` and `amd64` Debian rootfs releases atomically from `main`/tags, and added natural `sudo apt install maven` E2E verification (`VS-06-sudo-apt-pixel`).
+
 ## [0.3.4]
 ### Added
 - **Multi-Architecture Releases (`x86_64` + `aarch64`)**: GitHub Releases now build, verify, and publish signed `x86_64` APKs (`VibeStudio-0.3.4-x86_64.apk` with bundled `debian-rootfs-amd64.rfs`) alongside `aarch64` APKs for x86_64 emulators, Waydroid, Chromebooks, and Windows Subsystem for Android.
