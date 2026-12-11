@@ -26,8 +26,8 @@ android {
         applicationId (project.findProperty("appId") ?: "dev.vibestudioide.app")
         minSdk 26
         targetSdk 36
-        versionCode 22
-        versionName "0.3.8"
+        versionCode 23
+        versionName "0.3.9"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
@@ -155,14 +155,14 @@ def registerFetchRootfs = { String taskName, String assetsDir ->
 def fetchDebugRootfs = registerFetchRootfs('fetchDebugRootfs', 'src/debug/assets')
 def fetchReleaseRootfs = registerFetchRootfs('fetchReleaseRootfs', 'src/release/assets')
 
-tasks.matching { it.name in ['mergeDebugJniLibFolders', 'mergeReleaseJniLibFolders', 'generateReleaseLintVitalReportModel', 'lintVitalAnalyzeRelease'] }.configureEach {
+tasks.matching { (it.name.startsWith('merge') && it.name.endsWith('JniLibFolders')) || it.name.contains('LintVital') || it.name.contains('lintVital') }.configureEach {
     dependsOn fetchProotBootstrap
 }
 if (!providers.gradleProperty('withRootfs').isPresent()) {
-    tasks.matching { it.name in ['mergeDebugAssets', 'generateDebugLintReportModel', 'lintAnalyzeDebug'] }.configureEach {
+    tasks.matching { (it.name.startsWith('merge') && it.name.contains('Debug') && it.name.endsWith('Assets')) || it.name.contains('DebugLint') || it.name.contains('lintAnalyzeDebug') }.configureEach {
         dependsOn fetchDebugRootfs
     }
-    tasks.matching { it.name in ['mergeReleaseAssets', 'generateReleaseLintVitalReportModel', 'lintVitalAnalyzeRelease', 'generateReleaseLintReportModel', 'lintAnalyzeRelease'] }.configureEach {
+    tasks.matching { (it.name.startsWith('merge') && it.name.contains('Release') && it.name.endsWith('Assets')) || it.name.contains('ReleaseLint') || it.name.contains('lintAnalyzeRelease') }.configureEach {
         dependsOn fetchReleaseRootfs
     }
 }
