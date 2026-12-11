@@ -198,4 +198,11 @@ public class GitManagerTest {
         Assert.assertEquals(0, state.stagedFiles.size());
         Assert.assertEquals(1, state.unstagedFiles.size());
     }
+
+    @Test
+    public void testRevertAllCommandFormat() {
+        File repoDir = new File("/data/app/repo");
+        String fullCmd = gitManager.formatFullCommand("(git --no-pager checkout -- . ; git --no-pager clean -fd)", repoDir);
+        Assert.assertEquals("cd '/data/app/repo' && (git --no-pager checkout -- . ; git --no-pager clean -fd)", fullCmd);
+    }
 }

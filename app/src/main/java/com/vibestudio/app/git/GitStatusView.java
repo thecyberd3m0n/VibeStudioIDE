@@ -57,9 +57,13 @@ import com.vibestudio.app.fragments.DiffEditorFragment;
 import com.vibestudio.app.fragments.EditorFragment;
 import com.vibestudio.app.tab.TabManager;
 import com.vibestudio.app.tab.TabType;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 public class GitStatusView extends LinearLayout implements GitStateChangeListener {
 
@@ -457,7 +461,7 @@ public class GitStatusView extends LinearLayout implements GitStateChangeListene
     private void openHistory(String ref, String label) {
         if (mRvHistory == null || mChangesPane == null) return;
         Page top = currentPage();
-        boolean sameHistory = top.type == PAGE_HISTORY && java.util.Objects.equals(top.ref, ref);
+        boolean sameHistory = top.type == PAGE_HISTORY && Objects.equals(top.ref, ref);
         if (sameHistory) return;
         navigateTo(new Page(PAGE_HISTORY, ref, label, null), true);
     }
@@ -1077,7 +1081,7 @@ public class GitStatusView extends LinearLayout implements GitStateChangeListene
                 if (full.isFile() && full.length() < 2L * 1024 * 1024) {
                     try {
                         hasMarkers = ConflictParser.hasConflictMarkers(
-                                new String(java.nio.file.Files.readAllBytes(full.toPath()), java.nio.charset.StandardCharsets.UTF_8));
+                                new String(Files.readAllBytes(full.toPath()), StandardCharsets.UTF_8));
                     } catch (IOException ignored) {}
                 }
                 if (!hasMarkers) {
@@ -1271,6 +1275,26 @@ public class GitStatusView extends LinearLayout implements GitStateChangeListene
                 GitManager.getInstance().stageAll(getContext(), mRepoDir, (success, output) -> refreshStatus());
             }
         });
+        if (!isStaged) {
+            ImageButton btnRevertAll = new ImageButton(getContext());
+            btnRevertAll.setImageResource(R.drawable.ic_undo);
+            btnRevertAll.setColorFilter(Color.parseColor("#CF6679"));
+            btnRevertAll.setScaleType(ImageButton.ScaleType.CENTER_INSIDE);
+            TypedValue outValueHeaderRevert = new TypedValue();
+            if (getContext() != null && getContext().getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValueHeaderRevert, true)) {
+                btnRevertAll.setBackgroundResource(outValueHeaderRevert.resourceId);
+            } else {
+                btnRevertAll.setBackgroundResource(android.R.color.transparent);
+            }
+            btnRevertAll.setPadding(dpToPx(4), dpToPx(4), dpToPx(4), dpToPx(4));
+            int iconSize = dpToPx(28);
+            LayoutParams revertParams = new LayoutParams(iconSize, iconSize);
+            revertParams.setMarginEnd(dpToPx(8));
+            btnRevertAll.setLayoutParams(revertParams);
+            btnRevertAll.setContentDescription("Revert all changes");
+            btnRevertAll.setOnClickListener(v -> showRevertAllDialog());
+            header.addView(btnRevertAll);
+        }
         header.addView(btnAll);
         mLlContainer.addView(header);
 
@@ -1567,6 +1591,18 @@ public class GitStatusView extends LinearLayout implements GitStateChangeListene
                 .setMessage("Are you sure you want to revert changes in " + file.filePath + "?")
                 .setPositiveButton("Revert", (dialog, which) -> {
                     GitManager.getInstance().revertFile(getContext(), mRepoDir, file.filePath, file.status, file.isStaged, (success, output) -> refreshStatus());
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showRevertAllDialog() {
+        if (getContext() == null) return;
+        new AlertDialog.Builder(getContext())
+                .setTitle("Revert All Changes")
+                .setMessage("Are you sure you want to revert all unstaged changes? This action cannot be undone.")
+                .setPositiveButton("Revert All", (dialog, which) -> {
+                    GitManager.getInstance().revertAll(getContext(), mRepoDir, (success, output) -> refreshStatus());
                 })
                 .setNegativeButton("Cancel", null)
                 .show();

@@ -366,6 +366,10 @@ public class GitManager {
         }
     }
 
+    public void revertAll(Context context, File repoDir, GitCallback callback) {
+        runGitCommandAsync(context, "(git --no-pager checkout -- . ; git --no-pager clean -fd)", repoDir, callback);
+    }
+
     public void refreshRepositoryState(Context context, File repoDir, GitStateCallback callback) {
         if (repoDir == null) {
             if (callback != null) callback.onStateUpdated(null);
