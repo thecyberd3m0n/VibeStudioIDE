@@ -1,8 +1,11 @@
 package com.vibestudio.app.chat.session;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Base64;
 
 import com.vibestudio.app.chat.session.AgentLoopController.StepResult;
 import com.vibestudio.app.chat.agents.Agent;
@@ -23,6 +26,7 @@ import com.vibestudio.app.chat.safety.WorkspaceChangesetTracker;
 import com.vibestudio.app.chat.skills.Skill;
 import com.vibestudio.app.chat.skills.SkillScanner;
 import com.vibestudio.app.chat.tool.ToolExecutionManager;
+import com.vibestudio.app.mcp.AutomatorMcpServer;
 import com.vibestudio.app.mcp.McpClientManager;
 import com.vibestudio.app.mcp.model.McpTool;
 import com.vibestudio.app.service.LogViewerService;
@@ -33,6 +37,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 public class ChatSession {
 
@@ -61,6 +66,7 @@ public class ChatSession {
     private String mLastToolName;
     private final AgentLoopController mAgentLoop = new AgentLoopController();
     private boolean mIsLoading = false;
+    private boolean mIsAgentLoopRunning = false;
     private volatile boolean mStopRequested = false;
     // Agent invoked via /agent-name in the latest user message; applies to that whole turn (including tool loops).
     private volatile Agent mActiveAgent;
@@ -167,7 +173,7 @@ public class ChatSession {
 
     public void stopAgentExecution() {
         LogViewerService.getInstance().i(TAG, "Agent execution stop requested by user.");
-        new Thread(new Runnable() { @Override public void run() { com.vibestudio.app.mcp.AutomatorMcpServer.endSessionIfActive(); } }, "automator-end").start();
+        new Thread(new Runnable() { @Override public void run() { AutomatorMcpServer.endSessionIfActive(); } }, "automator-end").start();
 
         mStopRequested = true;
         mMainHandler.post(new Runnable() {
@@ -214,7 +220,7 @@ public class ChatSession {
             }
         }
         mIsLoading = true;
-        com.vibestudio.app.mcp.AutomatorMcpServer.resumeIfActive();
+        AutomatorMcpServer.resumeIfActive();
 
         mStopRequested = false;
         mMainHandler.post(new Runnable() {
@@ -234,7 +240,7 @@ public class ChatSession {
         if (userText == null || userText.trim().isEmpty()) return;
 
         mStopRequested = false;
-        com.vibestudio.app.mcp.AutomatorMcpServer.resumeIfActive();
+        AutomatorMcpServer.resumeIfActive();
 
         String messageToStore = userText;
         if (messageToStore.length() > MAX_INPUT_CHARS) {
@@ -273,18 +279,31 @@ public class ChatSession {
     }
 
     private void startAgentLoop(final Context context) {
+        synchronized (this) {
+            if (mIsAgentLoopRunning) {
+                LogViewerService.getInstance().i(TAG, "Agent loop is already active. Interjected message will be picked up on next turn.");
+                return;
+            }
+            mIsAgentLoopRunning = true;
+        }
         mLastToolName = null;
         new Thread(new Runnable() {
             @Override
             public void run() {
-                mAgentLoop.run(
-                        loop -> runTurn(context),
-                        () -> mStopRequested,
-                        () -> postErrorResponse("Stopped after " + mAgentLoop.getMaxTurns()
-                                + " agent turns without finishing. Send a message to continue."),
-                        error -> postErrorResponse("Error: " + error.getMessage()));
+                try {
+                    mAgentLoop.run(
+                            loop -> runTurn(context),
+                            () -> mStopRequested,
+                            () -> postErrorResponse("Stopped after " + mAgentLoop.getMaxTurns()
+                                    + " agent turns without finishing. Send a message to continue."),
+                            error -> postErrorResponse("Error: " + error.getMessage()));
+                } finally {
+                    synchronized (ChatSession.this) {
+                        mIsAgentLoopRunning = false;
+                    }
+                }
             }
-        }).start();
+        }, "chat-agent-loop").start();
     }
 
     private static final int MAX_TIMEOUT_RETRIES = 3;
@@ -322,6 +341,7 @@ public class ChatSession {
         synchronized (this) {
             snapshot = new ArrayList<>(mMessages);
         }
+        final int snapshotSize = snapshot.size();
 
         // Apply automatic token history compression rule before sending payload
         snapshot = HistoryCompressor.compressIfNeeded(snapshot);
@@ -441,7 +461,7 @@ public class ChatSession {
                     notifyLoading(false);
                     return StepResult.FINISHED;
                 }
-                if (runToolCall(context, prep, parsedCalls.get(i), modelAuthor, activeAgent, toolPolicy) == StepResult.FINISHED) {
+                if (runToolCall(context, prep, parsedCalls.get(i), modelAuthor, activeAgent, toolPolicy, snapshotSize) == StepResult.FINISHED) {
                     return StepResult.FINISHED;
                 }
             }
@@ -537,7 +557,7 @@ public class ChatSession {
 
     /** Runs one prepared tool call: agent allow-list, workspace boundary, execution and history entries. */
     private StepResult runToolCall(Context context, ToolExecutionManager.PreparedToolCall prep, TurnCall turnCall, String modelAuthor,
-                                   Agent activeAgent, AgentToolPolicy toolPolicy) {
+                                   Agent activeAgent, AgentToolPolicy toolPolicy, int snapshotSize) {
         JSONObject toolCallObj = prep.getToolCallObj();
         String toolName = prep.getToolName();
         JSONObject args = prep.getArgs();
@@ -547,7 +567,30 @@ public class ChatSession {
 
         if (McpClientManager.isTaskCompleteTool(toolName)) {
             String summary = args.optString("summary", "").trim();
-            new Thread(new Runnable() { @Override public void run() { com.vibestudio.app.mcp.AutomatorMcpServer.endSessionIfActive(); } }, "automator-end").start();
+            boolean hasInterjectedUserMessage = false;
+            synchronized (this) {
+                if (mMessages.size() > snapshotSize) {
+                    for (int i = snapshotSize; i < mMessages.size(); i++) {
+                        if (mMessages.get(i).isUser()) {
+                            hasInterjectedUserMessage = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (hasInterjectedUserMessage) {
+                LogViewerService.getInstance().i(TAG, "task_complete called but new interjected user message detected. Continuing agent loop.");
+                if (!summary.isEmpty()) {
+                    ChatMessage assistantMsg = new ChatMessage(modelAuthor, summary, false);
+                    synchronized (ChatSession.this) {
+                        mMessages.add(assistantMsg);
+                    }
+                    notifyMessageAdded(assistantMsg);
+                }
+                return StepResult.CONTINUE;
+            }
+
+            new Thread(new Runnable() { @Override public void run() { AutomatorMcpServer.endSessionIfActive(); } }, "automator-end").start();
 
             if (summary.isEmpty()) {
                 finishLoading();
@@ -581,7 +624,7 @@ public class ChatSession {
             }
         }
         // 2b. sudo escalation: ask the user at most once per session, remember the answer.
-        if (java.util.regex.Pattern.compile("(^|[^\\w-])sudo(\\s|$)").matcher(args.toString().replace("\\n", " ")).find()) {
+        if (Pattern.compile("(^|[^\\w-])sudo(\\s|$)").matcher(args.toString().replace("\\n", " ")).find()) {
             if (mSudoAllowed == null) {
                 mSudoAllowed = PermissionPromptManager.getInstance().promptSync(context, "⚠️ Superuser (sudo) Request",
                         "The AI Agent wants to run commands with sudo (as root in the Debian environment). "
@@ -624,8 +667,8 @@ public class ChatSession {
             mMessages.add(toolResultMsg);
             if (!imageBase64.isEmpty()) {
                 List<ChatAttachment> shot = new ArrayList<>();
-                byte[] imgBytes = android.util.Base64.decode(imageBase64, android.util.Base64.DEFAULT);
-                android.graphics.Bitmap thumb = android.graphics.BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.length);
+                byte[] imgBytes = Base64.decode(imageBase64, Base64.DEFAULT);
+                Bitmap thumb = BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.length);
                 shot.add(new ChatAttachment(toolName + ".jpg", imageMime, imageBase64, ChatAttachment.AttachmentType.PHOTO, thumb));
                 imageMsg = ChatMessage.toolImage(toolName, "Image returned by " + toolName + ":", shot);
                 mMessages.add(imageMsg);
@@ -709,7 +752,7 @@ public class ChatSession {
 
     private void finishLoading() {
         // agent loop ended (task_complete / stop / error): drop the Automator frame + bubble
-        new Thread(new Runnable() { @Override public void run() { com.vibestudio.app.mcp.AutomatorMcpServer.endSessionIfActive(); } }, "automator-end").start();
+        new Thread(new Runnable() { @Override public void run() { AutomatorMcpServer.endSessionIfActive(); } }, "automator-end").start();
         mMainHandler.post(new Runnable() {
             @Override
             public void run() {

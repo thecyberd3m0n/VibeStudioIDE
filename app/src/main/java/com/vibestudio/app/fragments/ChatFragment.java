@@ -1376,11 +1376,11 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
     }
 
     private void scrollToBottom() {
-        if (mChatScroll != null) {
+        if (mChatScroll != null && mChatContainer != null) {
             mChatScroll.post(new Runnable() {
                 @Override
                 public void run() {
-                    mChatScroll.fullScroll(ScrollView.FOCUS_DOWN);
+                    mChatScroll.scrollTo(0, mChatContainer.getBottom());
                 }
             });
         }
