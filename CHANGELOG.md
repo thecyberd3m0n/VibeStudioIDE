@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.3.9]
+## [0.4.0]
 ### Added
 - **Git Source Control Revert All**: Added a "Revert All" button in the "CHANGES" section of Source Control to revert all unstaged changes at once.
 - **Terminal Extra Keys Panel**: Added an extra-keys panel in the Terminal fragment for soft keyboard navigation.
