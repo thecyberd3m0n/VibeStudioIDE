@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.7]
+### Added
+- **Git Source Control Revert All**: Added a "Revert All" button in the "CHANGES" section of Source Control to revert all unstaged changes at once.
+- **Terminal Extra Keys Panel**: Added an extra-keys panel in the Terminal fragment for soft keyboard navigation.
+- **Product Flavors Configuration**: Configured `dev` vs `gplay` product flavors for application ID differentiation.
+
+### Fixed
+- **Chat Message Interjection**: Preserved keyboard focus when populating chat views during message interjections.
+- **Two-Finger Swipe Animation**: Fixed tab-switching animation glitches and included Launcher in the swipe context.
+
+### Changed
+- **About Context**: Updated application about info to organization details.
+- **Editor Diff View Sync**: Synchronized the word wrap toggle feature between Editor and Diff views.
+
 ## [0.3.6]
 ### Changed
 - **Google Play Application ID**: Set `applicationId` to `com.vibestudioide.app` in preparation for Google Play Store testing tracks and release.
