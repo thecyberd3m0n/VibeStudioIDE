@@ -19,6 +19,7 @@ import com.termux.terminal.TerminalSession;
 import com.termux.view.TerminalView;
 import com.termux.view.TerminalViewClient;
 import com.vibestudio.app.R;
+import com.vibestudio.app.activity.MainActivity;
 import com.vibestudio.app.editor.ThemeManager;
 import com.vibestudio.app.service.LogViewerService;
 import com.vibestudio.app.tab.TabItem;
@@ -125,7 +126,25 @@ public class TerminalFragment extends Fragment {
         }
     }
 
+    @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (hidden) {
+            hideSoftKeyboard();
+            stopTitlePolling();
+        } else {
+            startTitlePolling();
+        }
+    }
+
     public void hideSoftKeyboard() {
+        if (getActivity() instanceof MainActivity) {
+            ((MainActivity) getActivity()).hideSoftKeyboard();
+            if (mTerminalView != null) {
+                mTerminalView.clearFocus();
+            }
+            return;
+        }
         Context ctx = getContext();
         View focus = (mTerminalView != null) ? mTerminalView : (getActivity() != null ? getActivity().getCurrentFocus() : null);
         if (ctx != null && focus != null) {

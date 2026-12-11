@@ -1,6 +1,7 @@
 package com.vibestudio.app.view;
 
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.util.AttributeSet;
@@ -10,6 +11,7 @@ import android.view.ViewConfiguration;
 import android.view.ViewParent;
 import android.widget.FrameLayout;
 
+import com.vibestudio.app.activity.MainActivity;
 import com.vibestudio.app.tab.TabItem;
 import com.vibestudio.app.tab.TabManager;
 
@@ -24,7 +26,9 @@ public class TwoFingerSwipeLayout extends FrameLayout {
     private float mTranslationX = 0f;
 
     private TabItem mCurrentTab;
-    private TabItem mNextTab; // Tab to preview on the left or right during swipe
+    private TabItem mNextTab;
+    private View mCurrentView;
+    private View mNextView;
 
     private final Paint mOverlayPaint;
 
@@ -42,7 +46,7 @@ public class TwoFingerSwipeLayout extends FrameLayout {
         setWillNotDraw(false);
 
         mOverlayPaint = new Paint();
-        mOverlayPaint.setColor(Color.argb(40, 0, 0, 0)); // Subtle dimming overlay
+        mOverlayPaint.setColor(Color.argb(40, 0, 0, 0));
     }
 
     @Override
@@ -53,6 +57,7 @@ public class TwoFingerSwipeLayout extends FrameLayout {
         switch (action) {
             case MotionEvent.ACTION_POINTER_DOWN:
                 if (pointerCount == 2) {
+                    cancelPendingAnimations();
                     mInitialX0 = ev.getX(0);
                     mInitialY0 = ev.getY(0);
                     mInitialX1 = ev.getX(1);
@@ -109,12 +114,11 @@ public class TwoFingerSwipeLayout extends FrameLayout {
 
         switch (action) {
             case MotionEvent.ACTION_DOWN:
-                // Return true so parent container receives subsequent gesture events
-                // even if child views (e.g. ImageViewerFragment) do not consume ACTION_DOWN.
                 return true;
 
             case MotionEvent.ACTION_POINTER_DOWN:
                 if (pointerCount == 2) {
+                    cancelPendingAnimations();
                     mInitialX0 = ev.getX(0);
                     mInitialY0 = ev.getY(0);
                     mInitialX1 = ev.getX(1);
@@ -172,71 +176,111 @@ public class TwoFingerSwipeLayout extends FrameLayout {
         return super.onTouchEvent(ev);
     }
 
+    private MainActivity getMainActivity() {
+        Context context = getContext();
+        while (context instanceof ContextWrapper) {
+            if (context instanceof MainActivity) {
+                return (MainActivity) context;
+            }
+            context = ((ContextWrapper) context).getBaseContext();
+        }
+        return null;
+    }
+
+    private View getCurrentView() {
+        if (mCurrentTab != null) {
+            return (mCurrentTab.getFragment() != null) ? mCurrentTab.getFragment().getView() : null;
+        }
+        MainActivity activity = getMainActivity();
+        return (activity != null) ? activity.getLauncherView() : null;
+    }
+
+    private void cancelPendingAnimations() {
+        if (mCurrentView != null) {
+            mCurrentView.animate().cancel();
+            mCurrentView.setTranslationX(0f);
+        }
+        if (mNextView != null) {
+            mNextView.animate().cancel();
+            mNextView.setTranslationX(0f);
+            mNextView.setVisibility(View.GONE);
+        }
+        mCurrentView = null;
+        mNextView = null;
+    }
+
     private void prepareSwipePreview(float dx) {
+        cancelPendingAnimations();
+
+        MainActivity activity = getMainActivity();
+        if (activity != null) {
+            activity.hideSoftKeyboard();
+        }
+
         TabManager tm = TabManager.getInstance();
         mCurrentTab = tm.getActiveTab();
-        if (mCurrentTab == null) return;
+        mCurrentView = getCurrentView();
 
         List<TabItem> tabs = tm.getTabs();
-        int currentIndex = tabs.indexOf(mCurrentTab);
-        if (currentIndex == -1) return;
-
+        int currentIndex = (mCurrentTab != null) ? tabs.indexOf(mCurrentTab) : -1;
         int targetIndex = (dx > 0) ? currentIndex - 1 : currentIndex + 1;
+
         if (targetIndex >= 0 && targetIndex < tabs.size()) {
             mNextTab = tabs.get(targetIndex);
-            View nextView = (mNextTab.getFragment() != null) ? mNextTab.getFragment().getView() : null;
-            if (nextView != null) {
-                nextView.setVisibility(View.VISIBLE);
-                nextView.bringToFront();
-            }
+            mNextView = (mNextTab.getFragment() != null) ? mNextTab.getFragment().getView() : null;
         } else {
             mNextTab = null;
+            mNextView = (targetIndex == -1 && activity != null) ? activity.getLauncherView() : null;
+        }
+
+        if (mNextView != null) {
+            mNextView.setVisibility(View.VISIBLE);
+            mNextView.bringToFront();
+        }
+        if (mCurrentView != null) {
+            mCurrentView.bringToFront();
         }
     }
 
     private void updateSwipeTranslation(float deltaX) {
         TabManager tm = TabManager.getInstance();
         List<TabItem> tabs = tm.getTabs();
-        if (mCurrentTab == null) return;
 
-        int currentIndex = tabs.indexOf(mCurrentTab);
+        int currentIndex = (mCurrentTab != null) ? tabs.indexOf(mCurrentTab) : -1;
         int targetIndex = (deltaX > 0) ? currentIndex - 1 : currentIndex + 1;
 
-        // Resistance effect when swiping out of bounds
-        if (targetIndex < 0 || targetIndex >= tabs.size()) {
-            deltaX *= 0.3f; // Rubber band resistance
+        if (targetIndex < -1 || targetIndex >= tabs.size()) {
+            deltaX *= 0.3f;
         }
 
         mTranslationX = deltaX;
 
-        View currentView = (mCurrentTab.getFragment() != null) ? mCurrentTab.getFragment().getView() : null;
-        if (currentView != null) {
-            currentView.setTranslationX(mTranslationX);
+        if (mCurrentView != null) {
+            mCurrentView.setTranslationX(mTranslationX);
         }
 
-        if (mNextTab != null) {
-            View nextView = (mNextTab.getFragment() != null) ? mNextTab.getFragment().getView() : null;
-            if (nextView != null) {
-                float width = getWidth();
-                if (width <= 0) width = 1000f;
-
-                float startPos = (deltaX > 0) ? -width : width;
-                nextView.setTranslationX(startPos + mTranslationX);
-                nextView.setVisibility(View.VISIBLE);
-            }
+        if (mNextView != null) {
+            float width = getWidth() > 0 ? getWidth() : 1000f;
+            float startPos = (deltaX > 0) ? -width : width;
+            mNextView.setTranslationX(startPos + mTranslationX);
+            mNextView.setVisibility(View.VISIBLE);
         }
 
         invalidate();
     }
 
     private void finishSwipe() {
-        if (!mIsTwoFingerSwiping && mCurrentTab == null) {
+        if (!mIsTwoFingerSwiping) {
             return;
         }
         mIsTwoFingerSwiping = false;
 
-        float width = getWidth();
-        if (width <= 0) width = 1000f;
+        MainActivity activity = getMainActivity();
+        if (activity != null) {
+            activity.hideSoftKeyboard();
+        }
+
+        float width = getWidth() > 0 ? getWidth() : 1000f;
 
         TabManager tm = TabManager.getInstance();
         List<TabItem> tabs = tm.getTabs();
@@ -245,59 +289,54 @@ public class TwoFingerSwipeLayout extends FrameLayout {
         boolean isSwipeThresholdMet = Math.abs(mTranslationX) > width * 0.25f;
         int targetIndex = (mTranslationX > 0) ? currentIndex - 1 : currentIndex + 1;
 
-        if (isSwipeThresholdMet && targetIndex >= 0 && targetIndex < tabs.size()) {
-            final TabItem targetTab = tabs.get(targetIndex);
-            final float targetTransX = (mTranslationX > 0) ? width : -width;
+        View currentView = mCurrentView;
+        View nextView = mNextView;
 
-            View currentView = (mCurrentTab != null && mCurrentTab.getFragment() != null) ? mCurrentTab.getFragment().getView() : null;
-            View nextView = (mNextTab != null && mNextTab.getFragment() != null) ? mNextTab.getFragment().getView() : null;
+        if (isSwipeThresholdMet && targetIndex >= -1 && targetIndex < tabs.size()) {
+            TabItem targetTab = (targetIndex >= 0) ? tabs.get(targetIndex) : null;
+            float targetTransX = (mTranslationX > 0) ? width : -width;
+
+            Runnable onAnimationEnd = () -> {
+                if (currentView != null) {
+                    currentView.setVisibility(View.GONE);
+                    currentView.setTranslationX(0f);
+                }
+                if (targetTab != null) {
+                    tm.selectTab(targetTab);
+                } else if (activity != null) {
+                    activity.showLauncherOverlay();
+                } else {
+                    tm.clearActiveSelection();
+                }
+            };
 
             if (currentView != null) {
-                currentView.animate()
-                        .translationX(targetTransX)
-                        .setDuration(200)
-                        .withEndAction(() -> {
-                            currentView.setTranslationX(0f);
-                            tm.selectTab(targetTab);
-                        })
-                        .start();
+                currentView.animate().translationX(targetTransX).setDuration(200).withEndAction(onAnimationEnd).start();
             } else {
-                tm.selectTab(targetTab);
+                onAnimationEnd.run();
             }
 
             if (nextView != null) {
-                nextView.animate()
-                        .translationX(0f)
-                        .setDuration(200)
-                        .start();
+                nextView.animate().translationX(0f).setDuration(200).start();
             }
         } else {
-            // Animate back to original position
-            View currentView = (mCurrentTab != null && mCurrentTab.getFragment() != null) ? mCurrentTab.getFragment().getView() : null;
-            View nextView = (mNextTab != null && mNextTab.getFragment() != null) ? mNextTab.getFragment().getView() : null;
-
             if (currentView != null) {
-                currentView.animate()
-                        .translationX(0f)
-                        .setDuration(200)
-                        .start();
+                currentView.animate().translationX(0f).setDuration(200).start();
             }
 
             if (nextView != null) {
                 float startPos = (mTranslationX > 0) ? -width : width;
-                nextView.animate()
-                        .translationX(startPos)
-                        .setDuration(200)
-                        .withEndAction(() -> {
-                            nextView.setTranslationX(0f);
-                            nextView.setVisibility(View.GONE);
-                        })
-                        .start();
+                nextView.animate().translationX(startPos).setDuration(200).withEndAction(() -> {
+                    nextView.setVisibility(View.GONE);
+                    nextView.setTranslationX(0f);
+                }).start();
             }
         }
 
         mTranslationX = 0f;
         mCurrentTab = null;
         mNextTab = null;
+        mCurrentView = null;
+        mNextView = null;
     }
 }

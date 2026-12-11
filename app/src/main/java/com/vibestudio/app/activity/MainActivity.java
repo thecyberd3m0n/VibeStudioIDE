@@ -287,16 +287,23 @@ public class MainActivity extends FragmentActivity implements TabManager.TabList
     }
 
     public void hideSoftKeyboard() {
-        View currentFocus = getCurrentFocus();
-        if (currentFocus != null) {
-            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (imm != null) {
-                imm.hideSoftInputFromWindow(currentFocus.getWindowToken(), 0);
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            View currentFocus = getCurrentFocus();
+            if (currentFocus != null) {
+                if (currentFocus.getWindowToken() != null) {
+                    imm.hideSoftInputFromWindow(currentFocus.getWindowToken(), 0);
+                }
+                currentFocus.clearFocus();
+            }
+            if (getWindow() != null && getWindow().getDecorView() != null) {
+                imm.hideSoftInputFromWindow(getWindow().getDecorView().getWindowToken(), 0);
             }
         }
     }
 
-    private void showLauncherOverlay() {
+    public void showLauncherOverlay() {
+        hideSoftKeyboard();
         mTabManager.clearActiveSelection();
 
         FragmentManager fm = getSupportFragmentManager();
@@ -328,8 +335,23 @@ public class MainActivity extends FragmentActivity implements TabManager.TabList
             ft.show(mLauncherFragment);
         }
 
-        ft.commitAllowingStateLoss();
+        ft.commitNowAllowingStateLoss();
         renderTabs();
+    }
+
+    public View getLauncherView() {
+        FragmentManager fm = getSupportFragmentManager();
+        if (mLauncherFragment == null) {
+            mLauncherFragment = new LauncherFragment();
+        }
+        if (!mLauncherFragment.isAdded()) {
+            fm.beginTransaction()
+                    .add(R.id.content_frame, mLauncherFragment, "launcher_overlay")
+                    .hide(mLauncherFragment)
+                    .commitAllowingStateLoss();
+            fm.executePendingTransactions();
+        }
+        return mLauncherFragment.getView();
     }
 
     public void selectNavigationItem(int navIndex) {
@@ -471,13 +493,13 @@ public class MainActivity extends FragmentActivity implements TabManager.TabList
             ft.show(target);
         }
 
-        ft.commitAllowingStateLoss();
+        ft.commitNowAllowingStateLoss();
     }
 
     /** Derives the taskbar uiState from TabManager and pushes it to the (purely visual) component. */
     private void renderTabs() {
         TabItem activeTab = mTabManager.getActiveTab();
-        List<TaskbarUiState.Item> items = new java.util.ArrayList<>();
+        List<TaskbarUiState.Item> items = new ArrayList<>();
         for (TabItem tab : mTabManager.getTabs()) {
             items.add(new TaskbarUiState.Item(tab.getId(), tab.getTitle(), tab.getIcon(), tab.getIconResId(),
                     tab.getFavicon(), tab.isCloseable(), activeTab != null && activeTab.getId().equals(tab.getId())));

@@ -182,6 +182,30 @@ public abstract class BaseEditorFragment extends Fragment {
     }
 
     @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (hidden) {
+            if (mCodeEditor != null) {
+                mCodeEditor.clearFocus();
+            }
+            if (getActivity() != null) {
+                View focus = getActivity().getCurrentFocus();
+                if (focus != null) {
+                    focus.clearFocus();
+                }
+            }
+        }
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        if (mCodeEditor != null) {
+            mCodeEditor.clearFocus();
+        }
+    }
+
+    @Override
     public void onDestroyView() {
         super.onDestroyView();
         mCodeEditor = null;
