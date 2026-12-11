@@ -216,7 +216,10 @@ public class DiffEditorFragment extends BaseEditorFragment {
             if (item.getItemId() == 101) {
                 boolean newState = !item.isChecked();
                 item.setChecked(newState);
-                if (mCodeEditor != null) mCodeEditor.setWordwrap(newState);
+                if (mCodeEditor != null) {
+                    mCodeEditor.setWordwrap(newState);
+                    mCodeEditor.post(this::updateHunkOverlayPositions);
+                }
                 return true;
             }
             if ("Revert All Changes".equals(item.getTitle().toString())) {
@@ -346,7 +349,6 @@ public class DiffEditorFragment extends BaseEditorFragment {
 
 
 
-        int offsetY = mCodeEditor.getOffsetY();
         int containerHeight = mFlOverlayContainer.getHeight();
         if (containerHeight <= 0) containerHeight = mCodeEditor.getHeight();
 
@@ -358,14 +360,15 @@ public class DiffEditorFragment extends BaseEditorFragment {
                 if (line.type == DiffLine.Type.ADDED || line.type == DiffLine.Type.DELETED) {
                     if (bgIdx < mBgOverlayViews.size()) {
                         View bgView = mBgOverlayViews.get(bgIdx);
+                        int lineBgHeight = getLineRangeHeight(i, 1);
                         ViewGroup.LayoutParams lp = bgView.getLayoutParams();
-                        if (lp.height != lineHeight) {
-                            lp.height = lineHeight;
+                        if (lp.height != lineBgHeight) {
+                            lp.height = lineBgHeight;
                             bgView.setLayoutParams(lp);
                         }
 
-                        int lineTop = mCodeEditor.getRowTop(i) - offsetY;
-                        if (containerHeight > 0 && (lineTop + lineHeight < -lineHeight || lineTop > containerHeight + lineHeight)) {
+                        int lineTop = getLineTopY(i);
+                        if (containerHeight > 0 && (lineTop + lineBgHeight < -lineBgHeight || lineTop > containerHeight + lineBgHeight)) {
                             bgView.setVisibility(View.GONE);
                         } else {
                             bgView.setVisibility(View.VISIBLE);
@@ -388,8 +391,8 @@ public class DiffEditorFragment extends BaseEditorFragment {
                     int totalHunkLines = hunk.deletedLines.size() + hunk.addedLines.size();
                     if (totalHunkLines <= 0) totalHunkLines = 1;
 
-                    int hunkTop = mCodeEditor.getRowTop(hunk.editorStartLine) - offsetY;
-                    int totalHunkHeight = totalHunkLines * lineHeight;
+                    int hunkTop = getLineTopY(hunk.editorStartLine);
+                    int totalHunkHeight = getLineRangeHeight(hunk.editorStartLine, totalHunkLines);
                     float btnTop = hunkTop + (totalHunkHeight - btnSize) / 2f;
 
                     if (containerHeight > 0 && (hunkTop + totalHunkHeight < -lineHeight || hunkTop > containerHeight + lineHeight)) {

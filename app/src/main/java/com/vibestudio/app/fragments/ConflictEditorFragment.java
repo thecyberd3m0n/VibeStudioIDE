@@ -293,13 +293,13 @@ public class ConflictEditorFragment extends BaseEditorFragment {
     }
 
     private void placeBlock(View bg, int firstLine, int lineCount, int lineHeight, int offsetY, int containerHeight) {
-        int height = Math.max(1, lineCount) * lineHeight;
+        int height = getLineRangeHeight(firstLine, lineCount);
         ViewGroup.LayoutParams lp = bg.getLayoutParams();
         if (lp.height != height) {
             lp.height = height;
             bg.setLayoutParams(lp);
         }
-        int top = mCodeEditor.getRowTop(firstLine) - offsetY;
+        int top = getLineTopY(firstLine);
         if (containerHeight > 0 && (top + height < 0 || top > containerHeight)) {
             bg.setVisibility(View.GONE);
         } else {
@@ -310,8 +310,8 @@ public class ConflictEditorFragment extends BaseEditorFragment {
 
     /** Centers the checkbox on the part of the block that is currently visible. */
     private void placeCheckBox(View cb, int firstLine, int lineCount, int lineHeight, int offsetY, int containerHeight) {
-        int height = Math.max(1, lineCount) * lineHeight;
-        int top = mCodeEditor.getRowTop(firstLine) - offsetY;
+        int height = getLineRangeHeight(firstLine, lineCount);
+        int top = getLineTopY(firstLine);
         int bottom = top + height;
         if (containerHeight > 0 && (bottom < 0 || top > containerHeight)) {
             cb.setVisibility(View.GONE);
@@ -399,7 +399,10 @@ public class ConflictEditorFragment extends BaseEditorFragment {
                 case 101:
                     boolean on = !item.isChecked();
                     item.setChecked(on);
-                    if (mCodeEditor != null) mCodeEditor.setWordwrap(on);
+                    if (mCodeEditor != null) {
+                        mCodeEditor.setWordwrap(on);
+                        mCodeEditor.post(this::updateOverlayPositions);
+                    }
                     return true;
                 default:
                     return false;

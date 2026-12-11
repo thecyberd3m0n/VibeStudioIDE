@@ -246,6 +246,7 @@ public class EditorFragment extends BaseEditorFragment {
                 item.setChecked(newState);
                 if (mCodeEditor != null) {
                     mCodeEditor.setWordwrap(newState);
+                    mCodeEditor.post(this::updateOverlayPositions);
                 }
                 return true;
             }

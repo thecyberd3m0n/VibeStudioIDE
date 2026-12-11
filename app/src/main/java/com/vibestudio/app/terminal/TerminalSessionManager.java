@@ -721,7 +721,7 @@ public class TerminalSessionManager {
 
             if (logger != null) logger.command(command);
 
-            String execCmd = "echo " + startMarker + " ; " + command + " ; echo \"Exit code: $?\" ; echo " + endMarker + "\n";
+            String execCmd = "echo " + startMarker + " ; ( " + command + " ) ; __EXIT=$? ; echo \"\" ; echo \"Exit code: $__EXIT\" ; echo " + endMarker + "\n";
             byte[] bytes = execCmd.getBytes(StandardCharsets.UTF_8);
             session.write(bytes, 0, bytes.length);
 
@@ -794,19 +794,51 @@ public class TerminalSessionManager {
     }
 
     static CommandResult parseCapturedOutput(String capturedOutput) {
+        if (capturedOutput == null) {
+            return new CommandResult(0, "");
+        }
         int exitCode = 0;
-        StringBuilder cleanOutput = new StringBuilder();
-        for (String line : capturedOutput.split("\n")) {
+        List<String> outputLines = new ArrayList<>();
+        String[] lines = capturedOutput.split("\n", -1);
+
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i];
             String clean = SessionLogger.stripAnsi(line.trim()).replaceAll("[\\r\\n]", "").trim();
             if (clean.startsWith("Exit code:")) {
                 try {
                     exitCode = Integer.parseInt(clean.substring("Exit code:".length()).trim());
                 } catch (Exception ignored) {}
+                if (!outputLines.isEmpty() && outputLines.get(outputLines.size() - 1).isEmpty()) {
+                    outputLines.remove(outputLines.size() - 1);
+                }
+            } else if (clean.contains("Exit code:")) {
+                int idx = line.lastIndexOf("Exit code:");
+                String contentBefore = line.substring(0, idx);
+                String exitPart = line.substring(idx + "Exit code:".length()).trim();
+                try {
+                    exitCode = Integer.parseInt(exitPart.split("\\s+")[0]);
+                } catch (Exception ignored) {}
+                if (!contentBefore.isEmpty()) {
+                    outputLines.add(contentBefore);
+                }
             } else {
-                cleanOutput.append(line).append("\n");
+                outputLines.add(line);
             }
         }
-        return new CommandResult(exitCode, cleanOutput.toString().trim());
+
+        StringBuilder cleanOutput = new StringBuilder();
+        for (int i = 0; i < outputLines.size(); i++) {
+            cleanOutput.append(outputLines.get(i));
+            if (i < outputLines.size() - 1) {
+                cleanOutput.append("\n");
+            }
+        }
+
+        String resultStr = cleanOutput.toString();
+        if (resultStr.endsWith("\n")) {
+            resultStr = resultStr.substring(0, resultStr.length() - 1);
+        }
+        return new CommandResult(exitCode, resultStr);
     }
 
 

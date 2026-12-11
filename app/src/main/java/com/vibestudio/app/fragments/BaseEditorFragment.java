@@ -72,6 +72,7 @@ public abstract class BaseEditorFragment extends Fragment {
             Typeface monoTypeface = FontUtils.getMonospaceTypeface(getContext());
             mCodeEditor.setTypefaceText(monoTypeface);
             mCodeEditor.setTypefaceLineNumber(monoTypeface);
+            mCodeEditor.setWordwrap(true);
         }
 
         onEditorViewCreated();
@@ -104,6 +105,35 @@ public abstract class BaseEditorFragment extends Fragment {
 
     public FrameLayout getOverlayContainer() {
         return mFlOverlayContainer;
+    }
+
+    /** Returns top Y coordinate of line (0-based text line index) in overlay container coordinate space. */
+    protected int getLineTopY(int line) {
+        if (mCodeEditor == null) return 0;
+        int rowHeight = mCodeEditor.getRowHeight();
+        if (rowHeight <= 0) rowHeight = dpToPx(20);
+        if (mCodeEditor.getLayout() != null && mCodeEditor.getText() != null && line >= 0 && line < mCodeEditor.getText().getLineCount()) {
+            return (int) (mCodeEditor.getCharOffsetY(line, 0) - rowHeight);
+        }
+        return mCodeEditor.getRowTop(line) - mCodeEditor.getOffsetY();
+    }
+
+    /** Returns total height in pixels of a range of text lines starting at firstLine with lineCount. */
+    protected int getLineRangeHeight(int firstLine, int lineCount) {
+        if (mCodeEditor == null || lineCount <= 0) return dpToPx(20);
+        int rowHeight = mCodeEditor.getRowHeight();
+        if (rowHeight <= 0) rowHeight = dpToPx(20);
+        if (mCodeEditor.getLayout() != null && mCodeEditor.getText() != null) {
+            int totalRows = 0;
+            int totalLines = mCodeEditor.getText().getLineCount();
+            for (int i = firstLine; i < firstLine + lineCount && i < totalLines; i++) {
+                if (i >= 0) {
+                    totalRows += mCodeEditor.getLayout().getRowCountForLine(i);
+                }
+            }
+            return Math.max(1, totalRows) * rowHeight;
+        }
+        return Math.max(1, lineCount) * rowHeight;
     }
 
     protected int dpToPx(int dp) {
