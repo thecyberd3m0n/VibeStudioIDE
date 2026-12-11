@@ -25,6 +25,7 @@ import com.vibestudio.app.service.LogViewerService;
 import com.vibestudio.app.tab.TabItem;
 import com.vibestudio.app.tab.TabManager;
 import com.vibestudio.app.terminal.TerminalSessionManager;
+import com.vibestudio.app.view.TerminalExtraKeysView;
 
 public class TerminalFragment extends Fragment {
 
@@ -32,6 +33,7 @@ public class TerminalFragment extends Fragment {
 
     private TerminalSession mTerminalSession;
     private TerminalView mTerminalView;
+    private TerminalExtraKeysView mExtraKeysView;
     private final Handler mMainHandler = new Handler(Looper.getMainLooper());
     private Runnable mTitleUpdateRunnable;
 
@@ -50,6 +52,7 @@ public class TerminalFragment extends Fragment {
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         View view = inflater.inflate(R.layout.fragment_terminal, container, false);
         mTerminalView = view.findViewById(R.id.terminal_view);
+        mExtraKeysView = view.findViewById(R.id.terminal_extra_keys);
         return view;
     }
 
@@ -160,6 +163,9 @@ public class TerminalFragment extends Fragment {
         TerminalSessionManager tsm = TerminalSessionManager.getInstance();
 
         if (mTerminalView != null && mTerminalSession.isRunning()) {
+            if (mExtraKeysView != null) {
+                mExtraKeysView.setTerminalView(mTerminalView);
+            }
             mTerminalView.setBackgroundColor(ThemeManager.getInstance().getPrimaryBackgroundColor());
             mTerminalView.setTerminalViewClient(new TerminalViewClient() {
                 @Override
@@ -195,10 +201,14 @@ public class TerminalFragment extends Fragment {
                 public boolean onLongPress(MotionEvent event) { return false; }
 
                 @Override
-                public boolean readControlKey() { return false; }
+                public boolean readControlKey() {
+                    return mExtraKeysView != null && mExtraKeysView.readControlKey();
+                }
 
                 @Override
-                public boolean readAltKey() { return false; }
+                public boolean readAltKey() {
+                    return mExtraKeysView != null && mExtraKeysView.readAltKey();
+                }
 
                 @Override
                 public boolean readShiftKey() { return false; }
@@ -251,6 +261,7 @@ public class TerminalFragment extends Fragment {
             TerminalSessionManager.getInstance().unregisterTerminalView(mTerminalSession);
         }
         mTerminalView = null;
+        mExtraKeysView = null;
     }
 
     public TerminalSession getTerminalSession() {
