@@ -78,11 +78,11 @@
             android:padding="16dp"
             android:stretchColumns="1" />
 
-        <!-- Author -->
+        <!-- Company / Organization Data -->
         <TextView
             style="@style/AboutSectionTitle"
             android:layout_marginTop="24dp"
-            android:text="AUTHOR" />
+            android:text="ORGANIZATION" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -91,70 +91,97 @@
             android:orientation="vertical"
             android:padding="16dp">
 
-            <LinearLayout
-                android:layout_width="match_parent"
+            <ImageView
+                android:id="@+id/about_company_logo"
+                android:layout_width="180dp"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="84dp"
-                    android:layout_height="84dp"
-                    android:contentDescription="Dmitrij Rysanow"
-                    android:scaleType="centerCrop"
-                    android:src="@drawable/author_photo" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical"
-                    android:paddingLeft="16dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="@font/poppins_semibold"
-                        android:text="Dmitrij Rysanow"
-                        android:textColor="#F2F2F5"
-                        android:textSize="18sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Senior Fullstack Developer"
-                        android:textColor="#1ECFBA"
-                        android:textSize="12sp" />
-                </LinearLayout>
-            </LinearLayout>
+                android:adjustViewBounds="true"
+                android:contentDescription="TCD Software Logo"
+                android:scaleType="fitStart"
+                android:src="@drawable/company_logo" />
 
             <TextView
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:lineSpacingExtra="3dp"
-                android:text="Creator of VibeStudio IDE. Senior Fullstack Developer with 10+ years of commercial experience, including application architecture, CI/CD and cloud delivery. Builds MCP integrations and mobile AI tooling that give agents verifiable control of the browser (Chrome DevTools Protocol) and the device."
+                android:text="Originated in Poland"
                 android:textColor="#B8B8C4"
-                android:textSize="13sp" />
+                android:textSize="14sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="REGON: 364638210"
+                android:textColor="#B8B8C4"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/about_link_email"
+                style="@style/AboutLink"
+                android:text="✉️  admin@dmitrijrysanow.pro" />
+        </LinearLayout>
+
+        <!-- Contributors -->
+        <TextView
+            style="@style/AboutSectionTitle"
+            android:layout_marginTop="24dp"
+            android:text="CONTRIBUTORS" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#1E1E28"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/poppins_semibold"
+                android:text="Dmitrij &lt;thecyberd3m0n&gt; Rysanow"
+                android:textColor="#F2F2F5"
+                android:textSize="16sp" />
+
+            <TextView
+                android:id="@+id/about_link_github"
+                style="@style/AboutLink"
+                android:drawableStart="@drawable/ic_github_logo"
+                android:drawablePadding="10dp"
+                android:gravity="center_vertical"
+                android:text="github.com/thecyberd3m0n" />
+
+            <TextView
+                android:id="@+id/about_link_gitlab"
+                style="@style/AboutLink"
+                android:drawableStart="@drawable/ic_gitlab_logo"
+                android:drawablePadding="10dp"
+                android:gravity="center_vertical"
+                android:text="gitlab.com/thecyberd3m0n" />
 
             <TextView
                 android:id="@+id/about_link_website"
                 style="@style/AboutLink"
                 android:text="🌐  dmitrijrysanow.pro" />
+        </LinearLayout>
 
-            <TextView
-                android:id="@+id/about_link_linkedin"
-                style="@style/AboutLink"
-                android:text="💼  linkedin.com/in/tcdsoftware" />
+        <!-- Project & Support -->
+        <TextView
+            style="@style/AboutSectionTitle"
+            android:layout_marginTop="24dp"
+            android:text="PROJECT &amp; SUPPORT" />
 
-            <TextView
-                android:id="@+id/about_link_email"
-                style="@style/AboutLink"
-                android:text="✉️  dmitrij.rysanow@gmail.com" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#1E1E28"
+            android:orientation="vertical"
+            android:padding="16dp">
 
             <TextView
                 android:id="@+id/about_link_project"
                 style="@style/AboutLink"
+                android:layout_marginTop="0dp"
                 android:text="📦  vibestudio-ide.dev" />
 
             <TextView
@@ -162,5 +189,6 @@
                 style="@style/AboutLink"
                 android:text="🐞  Report an issue" />
         </LinearLayout>
+
     </LinearLayout>
 </ScrollView>

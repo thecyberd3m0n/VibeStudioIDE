@@ -4,6 +4,8 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -22,8 +24,9 @@ import androidx.fragment.app.Fragment;
 import com.vibestudio.app.R;
 
 import java.util.Arrays;
+import java.util.List;
 
-/** Settings → About: app version(s), architecture and information about the author. */
+/** Settings → About: app version(s), architecture, organization, and contributors. */
 public class AboutFragment extends Fragment {
 
     @Nullable
@@ -79,18 +82,19 @@ public class AboutFragment extends Fragment {
             table.addView(tr);
         }
 
+        bindLink(view, R.id.about_link_email, "mailto:admin@dmitrijrysanow.pro");
+        bindLink(view, R.id.about_link_github, "https://github.com/thecyberd3m0n");
+        bindLink(view, R.id.about_link_gitlab, "https://gitlab.com/thecyberd3m0n");
         bindLink(view, R.id.about_link_website, "https://dmitrijrysanow.pro");
-        bindLink(view, R.id.about_link_linkedin, "https://www.linkedin.com/in/tcdsoftware/");
         bindLink(view, R.id.about_link_project, "https://vibestudio-ide.dev");
         bindLink(view, R.id.about_link_issue, "https://github.com/thecyberd3m0n/VibeStudioIDE/issues");
-        bindLink(view, R.id.about_link_email, "mailto:dmitrij.rysanow@gmail.com");
         return view;
     }
 
     private TextView cell(String text, String color, int rightPad) {
         TextView t = new TextView(requireContext());
         t.setText(text);
-        t.setTextColor(android.graphics.Color.parseColor(color));
+        t.setTextColor(Color.parseColor(color));
         t.setTextSize(13);
         t.setTextIsSelectable(true);
         t.setPadding(0, (int) (3 * getResources().getDisplayMetrics().density), rightPad, (int) (3 * getResources().getDisplayMetrics().density));
@@ -98,11 +102,33 @@ public class AboutFragment extends Fragment {
     }
 
     private void bindLink(View root, int id, String url) {
-        root.findViewById(id).setOnClickListener(v -> {
+        View v = root.findViewById(id);
+        if (v == null) return;
+        v.setOnClickListener(view -> {
             try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                intent.addCategory(Intent.CATEGORY_BROWSABLE);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                String currentPkg = requireContext().getPackageName();
+                PackageManager pm = requireContext().getPackageManager();
+                List<ResolveInfo> resolveInfos = pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY);
+                String externalPkg = null;
+                for (ResolveInfo info : resolveInfos) {
+                    if (info.activityInfo != null && !currentPkg.equals(info.activityInfo.packageName)) {
+                        externalPkg = info.activityInfo.packageName;
+                        break;
+                    }
+                }
+                if (externalPkg != null) {
+                    intent.setPackage(externalPkg);
+                }
+                startActivity(intent);
             } catch (Exception e) {
-                Toast.makeText(requireContext(), "Can't open " + url, Toast.LENGTH_SHORT).show();
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (Exception ex) {
+                    Toast.makeText(requireContext(), "Can't open " + url, Toast.LENGTH_SHORT).show();
+                }
             }
         });
     }
