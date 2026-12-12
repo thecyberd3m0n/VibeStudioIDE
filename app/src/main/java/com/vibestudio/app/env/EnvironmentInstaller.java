@@ -1,5 +1,9 @@
 package com.vibestudio.app.env;
 
+import android.content.Context;
+import android.content.res.AssetManager;
+import android.system.Os;
+
 import com.google.android.play.core.assetpacks.AssetPackLocation;
 import com.google.android.play.core.assetpacks.AssetPackManager;
 import com.google.android.play.core.assetpacks.AssetPackManagerFactory;
@@ -7,10 +11,6 @@ import com.google.android.play.core.assetpacks.AssetPackStateUpdateListener;
 import com.google.android.play.core.assetpacks.model.AssetPackStatus;
 import com.vibestudio.app.db.DatabaseHelper;
 import com.vibestudio.app.terminal.TerminalSessionManager;
-
-import android.content.Context;
-import android.content.res.AssetManager;
-import android.system.Os;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedReader;
@@ -23,24 +23,22 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.DirectoryStream;
-import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
-import java.nio.file.Path;
-import java.nio.file.SimpleFileVisitor;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.util.Collections;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
 
-/** Installs the Debian rootfs (run under proot) used by all terminal sessions. No UI dependencies. */
+/** Installs and initializes the Debian rootfs (run under proot) used by all terminal sessions. */
 public class EnvironmentInstaller {
     public interface Listener { void onLog(String line); void onStatus(String message, String colorHex); }
+
+    private static final String ROOTFS_ASSET_PACK = "debian_rootfs";
+    private static final String ROOTFS_FALLBACK_RELEASE_TAG = "rootfs-v1";
 
     private final Context ctx;
     private final DatabaseHelper mDbHelper;
@@ -55,7 +53,6 @@ public class EnvironmentInstaller {
     private void appendLog(String s) { if (listener != null) listener.onLog(s); }
     private AssetManager getAssets() { return ctx.getAssets(); }
     private File getFilesDir() { return ctx.getFilesDir(); }
-    private File getDataDir() { return ctx.getDataDir(); }
 
     private String rootfsAssetName() {
         String arch = new File(ctx.getApplicationInfo().nativeLibraryDir).getName().equals("x86_64") ? "amd64" : "arm64";
@@ -67,28 +64,29 @@ public class EnvironmentInstaller {
     }
 
     private InputStream openRootfsStream(String filename) throws Exception {
+        // 1. Try local APK assets (debug/standalone builds)
         try {
             return getAssets().open(filename);
         } catch (IOException ignored) {}
 
+        // 2. Try Play Asset Delivery (on-demand / fast-follow pack)
         try {
-            AssetPackManager mgr =
-                    AssetPackManagerFactory.getInstance(ctx);
-            AssetPackLocation loc = mgr.getPackLocation("debian_rootfs");
+            AssetPackManager mgr = AssetPackManagerFactory.getInstance(ctx);
+            AssetPackLocation loc = mgr.getPackLocation(ROOTFS_ASSET_PACK);
 
             if (loc == null || loc.assetsPath() == null) {
-                appendLog("[debian] waiting for Play Asset Delivery ('debian_rootfs' fast-follow)...");
+                appendLog("[debian] requesting Play Asset Delivery ('" + ROOTFS_ASSET_PACK + "')...");
                 CountDownLatch latch = new CountDownLatch(1);
                 final String[] errRef = new String[1];
 
-                AssetPackStateUpdateListener listener = state -> {
-                    if ("debian_rootfs".equals(state.name())) {
+                AssetPackStateUpdateListener packListener = state -> {
+                    if (ROOTFS_ASSET_PACK.equals(state.name())) {
                         int status = state.status();
                         if (status == AssetPackStatus.DOWNLOADING) {
                             long total = state.totalBytesToDownload();
                             long downloaded = state.bytesDownloaded();
                             int pct = total > 0 ? (int) ((downloaded * 100) / total) : 0;
-                            appendLog("[debian] downloading rootfs (" + pct + "%)...");
+                            appendLog("[debian] downloading Debian Linux Subsystem (" + pct + "%)...");
                         } else if (status == AssetPackStatus.COMPLETED) {
                             latch.countDown();
                         } else if (status == AssetPackStatus.FAILED) {
@@ -98,22 +96,22 @@ public class EnvironmentInstaller {
                     }
                 };
 
-                mgr.registerListener(listener);
+                mgr.registerListener(packListener);
                 try {
-                    mgr.fetch(Collections.singletonList("debian_rootfs"));
-                    boolean finished = latch.await(10, TimeUnit.MINUTES);
+                    mgr.fetch(Collections.singletonList(ROOTFS_ASSET_PACK));
+                    boolean finished = latch.await(15, TimeUnit.MINUTES);
                     if (!finished) {
-                        throw new IOException("Timeout waiting for rootfs asset pack download");
+                        throw new IOException("Timeout waiting for Debian rootfs asset pack download");
                     }
                 } finally {
-                    mgr.unregisterListener(listener);
+                    mgr.unregisterListener(packListener);
                 }
 
                 if (errRef[0] != null) {
                     throw new IOException(errRef[0]);
                 }
 
-                loc = mgr.getPackLocation("debian_rootfs");
+                loc = mgr.getPackLocation(ROOTFS_ASSET_PACK);
             }
 
             if (loc != null && loc.assetsPath() != null) {
@@ -123,10 +121,65 @@ public class EnvironmentInstaller {
                 }
             }
         } catch (Throwable t) {
-            appendLog("[debian] asset pack resolution note: " + t.getMessage());
+            appendLog("[debian] asset pack note: " + t.getMessage());
+        }
+
+        // 3. Fallback: Download from GitHub Releases (for debug / standalone builds without Play Store)
+        File cacheDir = new File(getFilesDir(), "rootfs-cache");
+        cacheDir.mkdirs();
+        File cachedFile = new File(cacheDir, filename);
+
+        if (!cachedFile.exists() || cachedFile.length() == 0) {
+            String url = "https://github.com/thecyberd3m0n/VibeStudioIDE/releases/download/" + ROOTFS_FALLBACK_RELEASE_TAG + "/" + filename;
+            appendLog("[debian] downloading " + filename + " from GitHub Releases...");
+            downloadFileHttp(url, cachedFile);
+        }
+
+        if (cachedFile.exists()) {
+            return new FileInputStream(cachedFile);
         }
 
         return getAssets().open(filename);
+    }
+
+    private void downloadFileHttp(String urlStr, File destFile) throws Exception {
+        URL url = new URL(urlStr);
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(30000);
+        conn.setInstanceFollowRedirects(true);
+
+        int responseCode = conn.getResponseCode();
+        if (responseCode == HttpURLConnection.HTTP_MOVED_PERM
+                || responseCode == HttpURLConnection.HTTP_MOVED_TEMP) {
+            String location = conn.getHeaderField("Location");
+            if (location != null) {
+                conn.disconnect();
+                url = new URL(location);
+                conn = (HttpURLConnection) url.openConnection();
+            }
+        }
+
+        long totalSize = conn.getContentLengthLong();
+        try (InputStream in = new BufferedInputStream(conn.getInputStream());
+             FileOutputStream out = new FileOutputStream(destFile)) {
+            byte[] buf = new byte[1 << 16];
+            long downloaded = 0;
+            int lastPct = -1;
+            for (int n; (n = in.read(buf)) > 0; ) {
+                out.write(buf, 0, n);
+                downloaded += n;
+                if (totalSize > 0) {
+                    int pct = (int) ((downloaded * 100) / totalSize);
+                    if (pct >= lastPct + 10 || pct == 100) {
+                        lastPct = pct;
+                        appendLog("[debian] downloading rootfs (" + pct + "%)...");
+                    }
+                }
+            }
+        } finally {
+            conn.disconnect();
+        }
     }
 
     private static byte[] readStreamBytes(InputStream in) throws Exception {
@@ -136,13 +189,12 @@ public class EnvironmentInstaller {
         return out.toByteArray();
     }
 
-    /** Extracts the rootfs (gzip tar, .rfs so aapt does not unpack it) (GNU/pax tar subset) bundled in the APK assets. Nothing is downloaded: the archive is
-     *  verified against its bundled sha256 before a single byte is unpacked. */
-    private void extractBundledRootfs(File dest) throws Exception {
+    /** Extracts the Debian rootfs archive after verifying SHA-256 checksum. */
+    private void extractRootfs(File dest) throws Exception {
         String asset = rootfsAssetName();
         String expected;
         try (InputStream s = openRootfsStream(asset + ".sha256")) {
-            expected = new String(readStreamBytes(s), "UTF-8").trim().split("\\s+")[0];
+            expected = new String(readStreamBytes(s), StandardCharsets.UTF_8).trim().split("\\s+")[0];
         }
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         try (InputStream s = openRootfsStream(asset)) {
@@ -151,7 +203,7 @@ public class EnvironmentInstaller {
         }
         StringBuilder actual = new StringBuilder();
         for (byte b : md.digest()) actual.append(String.format("%02x", b));
-        if (!actual.toString().equalsIgnoreCase(expected)) throw new SecurityException("Bundled rootfs checksum mismatch");
+        if (!actual.toString().equalsIgnoreCase(expected)) throw new SecurityException("Rootfs SHA-256 checksum mismatch");
         dest.mkdirs();
         String canon = dest.getCanonicalPath();
         int files = 0, links = 0;
@@ -174,7 +226,7 @@ public class EnvironmentInstaller {
                     byte[] d = new byte[(int) size];
                     in.readFully(d);
                     in.skipBytes((int) pad);
-                    String t = new String(d, "UTF-8");
+                    String t = new String(d, StandardCharsets.UTF_8);
                     if (type == 'L') longName = t.trim().replace("\0", "");
                     else if (type == 'K') longLink = t.trim().replace("\0", "");
                     else if (type == 'x') {
@@ -247,16 +299,16 @@ public class EnvironmentInstaller {
         return p.waitFor();
     }
 
-    /** Full install: downloads the Debian rootfs, installs git + ssh, marks the environment initialized. */
+    /** Full install: initializes the Debian rootfs and executes bootstrap setup. */
     public void install() throws Exception {
         File libDir = new File(ctx.getApplicationInfo().nativeLibraryDir);
         File shim = TerminalSessionManager.prepareProotShim(ctx);
-File tmp = new File(getFilesDir(), "proot-tmp");
+        File tmp = new File(getFilesDir(), "proot-tmp");
         tmp.mkdirs();
         File deb = new File(getFilesDir(), "debian-fs");
         if (!new File(deb, "bin/bash").exists() && !new File(deb, "usr/bin/bash").exists()) {
-            appendLog("[debian] extracting bundled Debian rootfs (no download)...");
-            extractBundledRootfs(deb);
+            appendLog("[debian] extracting Debian rootfs...");
+            extractRootfs(deb);
         }
         try (FileOutputStream rc = new FileOutputStream(new File(deb, "etc/resolv.conf"))) {
             rc.write("nameserver 8.8.8.8\nnameserver 1.1.1.1\n".getBytes());
@@ -268,67 +320,11 @@ File tmp = new File(getFilesDir(), "proot-tmp");
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buf = new byte[4096];
             for (int n; (n = in.read(buf)) > 0; ) bos.write(buf, 0, n);
-            script = bos.toString("UTF-8");
+            script = bos.toString(StandardCharsets.UTF_8.name());
         }
         int rc = runInDebian(libDir, shim, tmp, deb, script);
         if (rc != 0) throw new IllegalStateException("Debian setup failed, exit=" + rc);
 
-        // Move legacy Termux home (files/home) into Debian /home/dev so user files survive with no old copies left behind.
-        File legacyHome = new File(getFilesDir(), "home");
-        File newHome = new File(deb, "home/dev");
-        newHome.mkdirs();
-        if (legacyHome.isDirectory() && !legacyHome.getCanonicalFile().equals(newHome.getCanonicalFile())) {
-            appendLog("[debian] moving legacy home " + legacyHome + " -> " + newHome);
-            moveDirContents(legacyHome.toPath(), newHome.toPath());
-            Files.deleteIfExists(legacyHome.toPath());
-            appendLog("[debian] legacy home moved and removed");
-        }
-
-        // Legacy Termux prefix (files/usr) is dead weight once Debian works. Runs only after a successful install.
-        File legacyUsr = new File(getFilesDir(), "usr");
-        if (legacyUsr.exists()) {
-            appendLog("[debian] removing legacy Termux prefix " + legacyUsr);
-            try {
-                Files.walkFileTree(legacyUsr.toPath(), new SimpleFileVisitor<Path>() {
-                    @Override public FileVisitResult visitFile(Path p, BasicFileAttributes a) throws IOException {
-                        Files.delete(p); // symlinks are deleted, never followed
-                        return FileVisitResult.CONTINUE;
-                    }
-                    @Override public FileVisitResult postVisitDirectory(Path d, IOException e) throws IOException {
-                        Files.delete(d);
-                        return FileVisitResult.CONTINUE;
-                    }
-                });
-            } catch (IOException e) {
-                appendLog("[debian] WARNING: legacy prefix cleanup incomplete: " + e); // non-fatal, Debian is already installed
-            }
-
-        }
-        for (File legacy : new File[]{
-                new File(getFilesDir(), "h"), new File(getFilesDir(), "u"), new File(getFilesDir(), ".bootstrap_ok"),
-                new File(getDataDir(), "h"), new File(getDataDir(), "u")}) {
-            try { Files.deleteIfExists(legacy.toPath()); } catch (IOException ignored) {}
-        }
         mDbHelper.setEnvInitialized(true);
     }
-
-    private static void moveDirContents(Path srcDir, Path dstDir) throws IOException {
-        Files.createDirectories(dstDir);
-        try (DirectoryStream<Path> entries = Files.newDirectoryStream(srcDir)) {
-            for (Path src : entries) {
-                Path dst = dstDir.resolve(src.getFileName());
-                boolean srcIsDir = Files.isDirectory(src, LinkOption.NOFOLLOW_LINKS);
-                boolean dstExists = Files.exists(dst, LinkOption.NOFOLLOW_LINKS);
-                boolean dstIsDir = Files.isDirectory(dst, LinkOption.NOFOLLOW_LINKS);
-                if (srcIsDir && dstIsDir) {
-                    moveDirContents(src, dst);
-                    Files.deleteIfExists(src);
-                } else {
-                    if (dstExists && !dstIsDir) Files.delete(dst);
-                    Files.move(src, dst, StandardCopyOption.REPLACE_EXISTING);
-                }
-            }
-        }
-    }
-
 }

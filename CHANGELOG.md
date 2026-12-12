@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.5]
+### Fixed
+- **Google Play App Bundle Split (`-PwithRootfs`)**: Added `-PwithRootfs` parameter to release workflow `bundleGplayRelease` task so `debian_rootfs` is separated into the `fast-follow` asset pack, reducing base APK initial download size on Play Store to ~15 MB.
+
 ## [0.4.4]
 ### Changed
 - **Play Asset Delivery Fast-Follow Optimization**: Converted `debian_rootfs` asset pack delivery mode to `fast-follow`, reducing initial Play Store download size from ~165 MB to ~15 MB.

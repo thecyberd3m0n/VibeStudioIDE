@@ -8,7 +8,7 @@ def rootfsArches = targetArch == 'all' ? ['arm64', 'amd64'] : [targetArch]
 
 assetPack {
     packName = "debian_rootfs"
-    dynamicDelivery { deliveryType = "fast-follow" }
+    dynamicDelivery { deliveryType = "on-demand" }
 }
 
 def fetchPadRootfs = tasks.register('fetchPadRootfs', Exec) {

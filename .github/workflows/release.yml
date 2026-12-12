@@ -138,7 +138,7 @@ jobs:
           done
 
           echo "::group::Build Google Play App Bundle (gplay flavor)"
-          ./gradlew :app:bundleGplayRelease -PtargetArch=arm64 --stacktrace
+          ./gradlew :app:bundleGplayRelease -PtargetArch=arm64 -PwithRootfs --stacktrace
           AAB=$(ls app/build/outputs/bundle/gplayRelease/*.aab | head -n 1)
           if [ -n "$AAB" ]; then
             cp "$AAB" "dist/VibeStudio-${VERSION}-gplay.aab"
