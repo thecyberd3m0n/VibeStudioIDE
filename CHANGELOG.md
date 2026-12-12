@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.4]
+### Changed
+- **Play Asset Delivery Fast-Follow Optimization**: Converted `debian_rootfs` asset pack delivery mode to `fast-follow`, reducing initial Play Store download size from ~165 MB to ~15 MB.
+- **Environment Installer Asset Pack Resolution**: Updated `EnvironmentInstaller` to resolve and wait for `fast-follow` Play Asset Delivery rootfs downloads dynamically with live status reporting.
+
+## [0.4.3]
+### Changed
+- **Google Play Application ID**: Set `applicationId` to `com.vibestudioide.app` in preparation for Google Play Store testing tracks and release.
+
 ## [0.4.3]
 ### Changed
 - **Google Play Automated API Publishing**: Configured GitHub Actions release workflow with `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` secret for direct automated deployment to Google Play Internal Testing.

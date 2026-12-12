@@ -1,9 +1,42 @@
 package com.vibestudio.app.env;
 
+import com.google.android.play.core.assetpacks.AssetPackLocation;
+import com.google.android.play.core.assetpacks.AssetPackManager;
+import com.google.android.play.core.assetpacks.AssetPackManagerFactory;
+import com.google.android.play.core.assetpacks.AssetPackStateUpdateListener;
+import com.google.android.play.core.assetpacks.model.AssetPackStatus;
 import com.vibestudio.app.db.DatabaseHelper;
+import com.vibestudio.app.terminal.TerminalSessionManager;
+
 import android.content.Context;
+import android.content.res.AssetManager;
+import android.system.Os;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.EOFException;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.security.MessageDigest;
+import java.util.Collections;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.zip.GZIPInputStream;
 
 /** Installs the Debian rootfs (run under proot) used by all terminal sessions. No UI dependencies. */
 public class EnvironmentInstaller {
@@ -20,7 +53,7 @@ public class EnvironmentInstaller {
     }
 
     private void appendLog(String s) { if (listener != null) listener.onLog(s); }
-    private android.content.res.AssetManager getAssets() { return ctx.getAssets(); }
+    private AssetManager getAssets() { return ctx.getAssets(); }
     private File getFilesDir() { return ctx.getFilesDir(); }
     private File getDataDir() { return ctx.getDataDir(); }
 
@@ -33,16 +66,86 @@ public class EnvironmentInstaller {
         return new String[]{"LD_LIBRARY_PATH=" + shim + ":" + libDir, "PROOT_LOADER=" + new File(libDir, "libprootloader.so"), "PROOT_TMP_DIR=" + tmp};
     }
 
+    private InputStream openRootfsStream(String filename) throws Exception {
+        try {
+            return getAssets().open(filename);
+        } catch (IOException ignored) {}
+
+        try {
+            AssetPackManager mgr =
+                    AssetPackManagerFactory.getInstance(ctx);
+            AssetPackLocation loc = mgr.getPackLocation("debian_rootfs");
+
+            if (loc == null || loc.assetsPath() == null) {
+                appendLog("[debian] waiting for Play Asset Delivery ('debian_rootfs' fast-follow)...");
+                CountDownLatch latch = new CountDownLatch(1);
+                final String[] errRef = new String[1];
+
+                AssetPackStateUpdateListener listener = state -> {
+                    if ("debian_rootfs".equals(state.name())) {
+                        int status = state.status();
+                        if (status == AssetPackStatus.DOWNLOADING) {
+                            long total = state.totalBytesToDownload();
+                            long downloaded = state.bytesDownloaded();
+                            int pct = total > 0 ? (int) ((downloaded * 100) / total) : 0;
+                            appendLog("[debian] downloading rootfs (" + pct + "%)...");
+                        } else if (status == AssetPackStatus.COMPLETED) {
+                            latch.countDown();
+                        } else if (status == AssetPackStatus.FAILED) {
+                            errRef[0] = "Asset pack download failed with error code: " + state.errorCode();
+                            latch.countDown();
+                        }
+                    }
+                };
+
+                mgr.registerListener(listener);
+                try {
+                    mgr.fetch(Collections.singletonList("debian_rootfs"));
+                    boolean finished = latch.await(10, TimeUnit.MINUTES);
+                    if (!finished) {
+                        throw new IOException("Timeout waiting for rootfs asset pack download");
+                    }
+                } finally {
+                    mgr.unregisterListener(listener);
+                }
+
+                if (errRef[0] != null) {
+                    throw new IOException(errRef[0]);
+                }
+
+                loc = mgr.getPackLocation("debian_rootfs");
+            }
+
+            if (loc != null && loc.assetsPath() != null) {
+                File packFile = new File(loc.assetsPath(), filename);
+                if (packFile.exists()) {
+                    return new FileInputStream(packFile);
+                }
+            }
+        } catch (Throwable t) {
+            appendLog("[debian] asset pack resolution note: " + t.getMessage());
+        }
+
+        return getAssets().open(filename);
+    }
+
+    private static byte[] readStreamBytes(InputStream in) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] b = new byte[4096];
+        for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+        return out.toByteArray();
+    }
+
     /** Extracts the rootfs (gzip tar, .rfs so aapt does not unpack it) (GNU/pax tar subset) bundled in the APK assets. Nothing is downloaded: the archive is
      *  verified against its bundled sha256 before a single byte is unpacked. */
     private void extractBundledRootfs(File dest) throws Exception {
         String asset = rootfsAssetName();
         String expected;
-        try (java.io.InputStream s = getAssets().open(asset + ".sha256")) {
-            expected = new String(s.readAllBytes(), "UTF-8").trim().split("\\s+")[0];
+        try (InputStream s = openRootfsStream(asset + ".sha256")) {
+            expected = new String(readStreamBytes(s), "UTF-8").trim().split("\\s+")[0];
         }
-        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
-        try (java.io.InputStream s = getAssets().open(asset)) {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        try (InputStream s = openRootfsStream(asset)) {
             byte[] buf = new byte[1 << 16];
             for (int n; (n = s.read(buf)) > 0; ) md.update(buf, 0, n);
         }
@@ -52,12 +155,12 @@ public class EnvironmentInstaller {
         dest.mkdirs();
         String canon = dest.getCanonicalPath();
         int files = 0, links = 0;
-        try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(new java.util.zip.GZIPInputStream(getAssets().open(asset), 1 << 16), 1 << 16))) {
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(openRootfsStream(asset), 1 << 16), 1 << 16))) {
 
             byte[] h = new byte[512];
             String longName = null, longLink = null;
             while (true) {
-                try { in.readFully(h); } catch (java.io.EOFException e) { break; }
+                try { in.readFully(h); } catch (EOFException e) { break; }
                 if (h[0] == 0) continue;
                 String name = tarStr(h, 0, 100);
                 String pre = tarStr(h, 345, 155);
@@ -90,17 +193,17 @@ public class EnvironmentInstaller {
                 if (!f.getCanonicalPath().startsWith(canon)) { in.skipBytes((int) (size + pad)); continue; }
                 if (type == '5') {
                     f.mkdirs();
-                    android.system.Os.chmod(f.getPath(), (mode & 07777) | 0700);
+                    Os.chmod(f.getPath(), (mode & 07777) | 0700);
                 } else if (type == '2') {
                     f.getParentFile().mkdirs();
                     f.delete();
-                    android.system.Os.symlink(link, f.getPath());
+                    Os.symlink(link, f.getPath());
                     links++;
                 } else if (type == '1') {
                     f.getParentFile().mkdirs();
                     f.delete();
-                    java.nio.file.Files.copy(new File(dest, link).toPath(), f.toPath());
-                    android.system.Os.chmod(f.getPath(), (mode & 07777) | 0600);
+                    Files.copy(new File(dest, link).toPath(), f.toPath());
+                    Os.chmod(f.getPath(), (mode & 07777) | 0600);
                 } else if (type == '0' || type == 0) {
                     f.getParentFile().mkdirs();
                     f.delete();
@@ -108,12 +211,12 @@ public class EnvironmentInstaller {
                         byte[] buf = new byte[1 << 16];
                         for (long left = size; left > 0; ) {
                             int n = in.read(buf, 0, (int) Math.min(buf.length, left));
-                            if (n < 0) throw new java.io.EOFException();
+                            if (n < 0) throw new EOFException();
                             out.write(buf, 0, n);
                             left -= n;
                         }
                     }
-                    android.system.Os.chmod(f.getPath(), (mode & 07777) | 0600);
+                    Os.chmod(f.getPath(), (mode & 07777) | 0600);
                     files++;
                     in.skipBytes((int) pad);
                     continue;
@@ -127,7 +230,7 @@ public class EnvironmentInstaller {
     private static String tarStr(byte[] b, int off, int len) {
         int e = off;
         while (e < off + len && b[e] != 0) e++;
-        return new String(b, off, e - off, java.nio.charset.StandardCharsets.UTF_8);
+        return new String(b, off, e - off, StandardCharsets.UTF_8);
     }
 
     /** Runs a command through proot inside the Debian rootfs, streaming each output line to the install log. */
@@ -138,7 +241,7 @@ public class EnvironmentInstaller {
                 .redirectErrorStream(true);
         for (String e : debianEnv(shim, libDir, tmp)) pb.environment().put(e.substring(0, e.indexOf('=')), e.substring(e.indexOf('=') + 1));
         Process p = pb.start();
-        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()))) {
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
             for (String l; (l = r.readLine()) != null; ) appendLog("[debian] " + l);
         }
         return p.waitFor();
@@ -147,7 +250,7 @@ public class EnvironmentInstaller {
     /** Full install: downloads the Debian rootfs, installs git + ssh, marks the environment initialized. */
     public void install() throws Exception {
         File libDir = new File(ctx.getApplicationInfo().nativeLibraryDir);
-        File shim = com.vibestudio.app.terminal.TerminalSessionManager.prepareProotShim(ctx);
+        File shim = TerminalSessionManager.prepareProotShim(ctx);
 File tmp = new File(getFilesDir(), "proot-tmp");
         tmp.mkdirs();
         File deb = new File(getFilesDir(), "debian-fs");
@@ -158,11 +261,11 @@ File tmp = new File(getFilesDir(), "proot-tmp");
         try (FileOutputStream rc = new FileOutputStream(new File(deb, "etc/resolv.conf"))) {
             rc.write("nameserver 8.8.8.8\nnameserver 1.1.1.1\n".getBytes());
         }
-        java.nio.file.Files.createDirectories(new File(deb, "root").toPath());
+        Files.createDirectories(new File(deb, "root").toPath());
         appendLog("[debian] running vibestudio-bootstrap.sh ...");
         String script;
-        try (java.io.InputStream in = ctx.getAssets().open("vibestudio-bootstrap.sh")) {
-            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        try (InputStream in = ctx.getAssets().open("vibestudio-bootstrap.sh")) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buf = new byte[4096];
             for (int n; (n = in.read(buf)) > 0; ) bos.write(buf, 0, n);
             script = bos.toString("UTF-8");
@@ -177,7 +280,7 @@ File tmp = new File(getFilesDir(), "proot-tmp");
         if (legacyHome.isDirectory() && !legacyHome.getCanonicalFile().equals(newHome.getCanonicalFile())) {
             appendLog("[debian] moving legacy home " + legacyHome + " -> " + newHome);
             moveDirContents(legacyHome.toPath(), newHome.toPath());
-            java.nio.file.Files.deleteIfExists(legacyHome.toPath());
+            Files.deleteIfExists(legacyHome.toPath());
             appendLog("[debian] legacy home moved and removed");
         }
 
@@ -186,17 +289,17 @@ File tmp = new File(getFilesDir(), "proot-tmp");
         if (legacyUsr.exists()) {
             appendLog("[debian] removing legacy Termux prefix " + legacyUsr);
             try {
-                java.nio.file.Files.walkFileTree(legacyUsr.toPath(), new java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
-                    @Override public java.nio.file.FileVisitResult visitFile(java.nio.file.Path p, java.nio.file.attribute.BasicFileAttributes a) throws java.io.IOException {
-                        java.nio.file.Files.delete(p); // symlinks are deleted, never followed
-                        return java.nio.file.FileVisitResult.CONTINUE;
+                Files.walkFileTree(legacyUsr.toPath(), new SimpleFileVisitor<Path>() {
+                    @Override public FileVisitResult visitFile(Path p, BasicFileAttributes a) throws IOException {
+                        Files.delete(p); // symlinks are deleted, never followed
+                        return FileVisitResult.CONTINUE;
                     }
-                    @Override public java.nio.file.FileVisitResult postVisitDirectory(java.nio.file.Path d, java.io.IOException e) throws java.io.IOException {
-                        java.nio.file.Files.delete(d);
-                        return java.nio.file.FileVisitResult.CONTINUE;
+                    @Override public FileVisitResult postVisitDirectory(Path d, IOException e) throws IOException {
+                        Files.delete(d);
+                        return FileVisitResult.CONTINUE;
                     }
                 });
-            } catch (java.io.IOException e) {
+            } catch (IOException e) {
                 appendLog("[debian] WARNING: legacy prefix cleanup incomplete: " + e); // non-fatal, Debian is already installed
             }
 
@@ -204,25 +307,25 @@ File tmp = new File(getFilesDir(), "proot-tmp");
         for (File legacy : new File[]{
                 new File(getFilesDir(), "h"), new File(getFilesDir(), "u"), new File(getFilesDir(), ".bootstrap_ok"),
                 new File(getDataDir(), "h"), new File(getDataDir(), "u")}) {
-            try { java.nio.file.Files.deleteIfExists(legacy.toPath()); } catch (java.io.IOException ignored) {}
+            try { Files.deleteIfExists(legacy.toPath()); } catch (IOException ignored) {}
         }
         mDbHelper.setEnvInitialized(true);
     }
 
-    private static void moveDirContents(java.nio.file.Path srcDir, java.nio.file.Path dstDir) throws java.io.IOException {
-        java.nio.file.Files.createDirectories(dstDir);
-        try (java.nio.file.DirectoryStream<java.nio.file.Path> entries = java.nio.file.Files.newDirectoryStream(srcDir)) {
-            for (java.nio.file.Path src : entries) {
-                java.nio.file.Path dst = dstDir.resolve(src.getFileName());
-                boolean srcIsDir = java.nio.file.Files.isDirectory(src, java.nio.file.LinkOption.NOFOLLOW_LINKS);
-                boolean dstExists = java.nio.file.Files.exists(dst, java.nio.file.LinkOption.NOFOLLOW_LINKS);
-                boolean dstIsDir = java.nio.file.Files.isDirectory(dst, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+    private static void moveDirContents(Path srcDir, Path dstDir) throws IOException {
+        Files.createDirectories(dstDir);
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(srcDir)) {
+            for (Path src : entries) {
+                Path dst = dstDir.resolve(src.getFileName());
+                boolean srcIsDir = Files.isDirectory(src, LinkOption.NOFOLLOW_LINKS);
+                boolean dstExists = Files.exists(dst, LinkOption.NOFOLLOW_LINKS);
+                boolean dstIsDir = Files.isDirectory(dst, LinkOption.NOFOLLOW_LINKS);
                 if (srcIsDir && dstIsDir) {
                     moveDirContents(src, dst);
-                    java.nio.file.Files.deleteIfExists(src);
+                    Files.deleteIfExists(src);
                 } else {
-                    if (dstExists && !dstIsDir) java.nio.file.Files.delete(dst);
-                    java.nio.file.Files.move(src, dst, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    if (dstExists && !dstIsDir) Files.delete(dst);
+                    Files.move(src, dst, StandardCopyOption.REPLACE_EXISTING);
                 }
             }
         }
