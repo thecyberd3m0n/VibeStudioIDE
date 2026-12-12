@@ -5,9 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.4.1]
+## [0.4.2]
 ### Fixed
 - **Debian Linux Subsystem Notification & Foreground Service**: Added `POST_NOTIFICATIONS` runtime permission and API 34+ `ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC` parameters so foreground service notifications remain active and restore cleanly across app re-entry.
+- **CI Google Play Deployment Action**: Updated Release workflow to use `r0adkll/upload-google-play@v1` for automated Google Play Store deployment.
 
 ### Changed
 - **Notification Branding**: Updated notification title and channel to "VibeStudio IDE — Debian Linux Subsystem" for accurate subsystem status reporting.
