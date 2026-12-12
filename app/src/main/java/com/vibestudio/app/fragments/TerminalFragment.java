@@ -22,6 +22,7 @@ import com.vibestudio.app.R;
 import com.vibestudio.app.activity.MainActivity;
 import com.vibestudio.app.editor.ThemeManager;
 import com.vibestudio.app.service.LogViewerService;
+import com.vibestudio.app.service.TerminalService;
 import com.vibestudio.app.tab.TabItem;
 import com.vibestudio.app.tab.TabManager;
 import com.vibestudio.app.terminal.TerminalSessionManager;
@@ -72,6 +73,10 @@ public class TerminalFragment extends Fragment {
     @Override
     public void onResume() {
         super.onResume();
+        Context context = getContext();
+        if (context != null) {
+            TerminalService.start(context.getApplicationContext());
+        }
         startTitlePolling();
     }
 

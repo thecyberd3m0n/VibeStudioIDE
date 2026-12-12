@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
@@ -89,7 +90,17 @@ public class TerminalService extends Service {
         }
 
         Notification notification = createNotification();
-        startForeground(NOTIFICATION_ID, notification);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                int serviceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
+                startForeground(NOTIFICATION_ID, notification, serviceType);
+            } catch (Exception e) {
+                LogViewerService.getInstance().e(TAG, "Failed startForeground with type, falling back", e);
+                startForeground(NOTIFICATION_ID, notification);
+            }
+        } else {
+            startForeground(NOTIFICATION_ID, notification);
+        }
         acquireWakeLock();
 
         return START_STICKY;
@@ -105,10 +116,10 @@ public class TerminalService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
                     CHANNEL_ID,
-                    "Terminal Background Service",
+                    "Debian Linux Subsystem",
                     NotificationManager.IMPORTANCE_DEFAULT
             );
-            channel.setDescription("Keeps terminal sessions and background servers running");
+            channel.setDescription("Keeps the Debian Linux environment, background processes, and IDE workspace active");
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) {
                 nm.createNotificationChannel(channel);
@@ -132,8 +143,8 @@ public class TerminalService extends Service {
         PendingIntent openPendingIntent = PendingIntent.getActivity(this, 1, openIntent, pendingFlags);
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("VibeStudio IDE - Terminal Active")
-                .setContentText("Background terminal sessions are active")
+                .setContentTitle("VibeStudio IDE — Debian Linux Subsystem")
+                .setContentText("Debian Linux environment and background services are active")
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
                 .setLargeIcon(getNotificationLargeIcon())
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)

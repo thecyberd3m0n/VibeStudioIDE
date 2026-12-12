@@ -4,6 +4,7 @@
 ## Project Map & Docs
 
 - `README.md` - project overview for humans.
+- `CODE_QUALITY.md` - code quality guidelines and natural language naming rules.
 - `docs/DEVELOPMENT_TERMUX.md` - build/test/run via Termux (`./build.sh`, `./test.sh`, `./test-shizuku.sh`).
 - `docs/PROOT_FOR_SDK_29.md` - why targetSdk is 36 (Play) and the proot + Debian runtime design (read before touching targetSdk or the Linux runtime).
 - `CHANGELOG.md` - release notes (release procedure: `.github/skills/vibestudio-upgrade/SKILL.md`).

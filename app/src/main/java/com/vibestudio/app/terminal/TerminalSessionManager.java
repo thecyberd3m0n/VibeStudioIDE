@@ -343,6 +343,9 @@ public class TerminalSessionManager {
     public synchronized void registerTerminalView(TerminalSession session, TerminalView view) {
         if (session != null && view != null) {
             mViews.put(session, view);
+            if (mAppContext != null) {
+                TerminalService.start(mAppContext);
+            }
         }
     }
 

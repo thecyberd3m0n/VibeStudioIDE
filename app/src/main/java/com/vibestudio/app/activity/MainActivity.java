@@ -1,10 +1,13 @@
 package com.vibestudio.app.activity;
 
+import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import java.util.ArrayList;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.LayoutInflater;
@@ -40,6 +43,7 @@ import com.vibestudio.app.fragments.LauncherFragment;
 import com.vibestudio.app.fragments.SettingsFragment;
 import com.vibestudio.app.fragments.TerminalFragment;
 import com.vibestudio.app.service.LogViewerService;
+import com.vibestudio.app.service.TerminalService;
 import com.vibestudio.app.tab.TabItem;
 import com.vibestudio.app.tab.TabManager;
 import com.vibestudio.app.tab.TabType;
@@ -67,6 +71,14 @@ public class MainActivity extends FragmentActivity implements TabManager.TabList
         setContentView(R.layout.activity_main);
 
         LogViewerService.getInstance().i("MainActivity", "MainActivity created with Tabbed Layout");
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 101);
+            }
+        }
+
+        TerminalService.start(this);
 
         mTaskbar = new TaskbarComponent(findViewById(android.R.id.content), new TaskbarComponent.Listener() {
             @Override
@@ -130,6 +142,12 @@ public class MainActivity extends FragmentActivity implements TabManager.TabList
         });
 
         handleIncomingIntent(getIntent());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        TerminalService.start(this);
     }
 
     @Override
