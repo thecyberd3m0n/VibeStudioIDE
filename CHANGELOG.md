@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.6]
+### Added
+- **Reusable UI Design System Components**: Introduced `VibeButton` (primary teal CTA with icon & disabled state) and `VibeCheckBox` (`small` variant) in `com.vibestudio.app.ui`, along with shared brand header (`view_brand_header.xml`), Debian footer (`view_debian_footer.xml`), card surfaces, icon tiles, and crisp vector iconography.
+- **Redesigned 3-Step Onboarding Flow**: Rebuilt Onboarding Step 1 (Workspace Setup hero card + Terms of Service acknowledgment gating Install Debian), Step 2 (Installing Debian status pill + `Linux PTY` live timestamped log viewer with copy-to-clipboard and Continue/Retry CTA), and Step 3 (Git Author & Ed25519 SSH Key enrollment cards with monospace previews and Skip/Finish actions).
+- **Redesigned Workspace Launcher**: Refreshed `LauncherFragment` (`Your workspace.`) with the new dark canvas (`#0B0C0F`), teal workspace cards (File Manager, Assistant Chat, Browser, Terminal), `SYSTEM` divider, and purple system cards (Settings, About).
+
+### Changed
+- **String Resource Externalization**: Externalized all Onboarding and Workspace Launcher user-facing copy into `res/values/strings.xml`, and removed obsolete legacy stepper and `EnvProgressView` layouts.
+
+### Fixed
+- **Android 15/16 Background Service Startup Crash (`BackgroundServiceStartNotAllowedException`)**: Converted `McpService` from an eagerly started Android `Service` in `VibeApplication.onCreate()` into a lazy in-process singleton initialized on the first user message in `ChatSession`.
+
 ## [0.4.5]
 ### Fixed
 - **Google Play App Bundle Split (`-PwithRootfs`)**: Added `-PwithRootfs` parameter to release workflow `bundleGplayRelease` task so `debian_rootfs` is separated into the `fast-follow` asset pack, reducing base APK initial download size on Play Store to ~15 MB.
