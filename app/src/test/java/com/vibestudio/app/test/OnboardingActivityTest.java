@@ -67,12 +67,16 @@ public class OnboardingActivityTest {
         Button btnConfigGitUser = activity.findViewById(R.id.btn_config_git_user);
         Button btnConfigSshKeys = activity.findViewById(R.id.btn_config_ssh_keys);
         View vcsStepLayout = activity.findViewById(R.id.step3_layout);
+        View btnSkipStep3 = activity.findViewById(R.id.btn_skip_step3);
+        View btnFinishLaunch = activity.findViewById(R.id.btn_finish_launch);
 
         Assert.assertNotNull("step2_layout should exist", step2Layout);
         Assert.assertNotNull("status_badge_text should exist", statusBadge);
         Assert.assertNotNull("btn_config_git_user should exist", btnConfigGitUser);
         Assert.assertNotNull("btn_config_ssh_keys should exist", btnConfigSshKeys);
         Assert.assertNotNull("step3_layout (hosts Version Control controls) should exist", vcsStepLayout);
+        Assert.assertNotNull("btn_skip_step3 should exist", btnSkipStep3);
+        Assert.assertNotNull("btn_finish_launch should exist", btnFinishLaunch);
 
         // Accept ToS and navigate step 1 -> step 2
         checkboxTos.setChecked(true);

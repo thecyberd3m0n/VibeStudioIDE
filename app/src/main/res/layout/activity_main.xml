@@ -4,7 +4,7 @@
     android:layout_width="-1px"
     android:layout_height="-1px"
     android:orientation="vertical"
-    android:background="#1E1E1E"
+    android:background="#0B0C0F"
     android:fitsSystemWindows="true">
 
     <!-- Content Frame where Active Tab's Fragment is displayed wrapped with two-finger swipe container -->

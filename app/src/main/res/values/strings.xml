@@ -53,32 +53,28 @@
     <string name="onboarding_btn_continue">Continue</string>
     <string name="onboarding_btn_retry">Retry</string>
 
-    <!-- Onboarding: Stepper & Navigation -->
-    <string name="onboarding_step_welcome">Welcome</string>
-    <string name="onboarding_step_environment">Environment</string>
-    <string name="onboarding_step_git">Git</string>
-    <string name="onboarding_btn_back">Back</string>
-    <string name="onboarding_btn_later">Later</string>
-    <string name="onboarding_btn_next">Next</string>
-    <string name="onboarding_btn_installing">Installing...</string>
-    <string name="onboarding_btn_finish_launch">Finish &amp; Launch</string>
-
     <!-- Onboarding: Status & Install -->
     <string name="onboarding_browser_not_ready">VibeStudio Browser is not ready</string>
     <string name="onboarding_env_installed">Debian Linux environment installed!</string>
     <string name="onboarding_install_error">Installation error: %1$s</string>
 
     <!-- Onboarding: Step 3 (Version Control / Git & SSH) -->
-    <string name="onboarding_vcs_title">Configure Version Control</string>
-    <string name="onboarding_git_user_title">Configure Git User and Email</string>
-    <string name="onboarding_git_user_desc">Set global author name and email for Git commits.</string>
-    <string name="onboarding_git_user_credentials">👤 %1$s &lt;%2$s&gt;</string>
+    <string name="onboarding_step3_eyebrow">03 / VERSION CONTROL</string>
+    <string name="onboarding_step3_headline">Configure your\nGit &amp; SSH</string>
+    <string name="onboarding_step3_headline_accent">Git &amp; SSH</string>
+    <string name="onboarding_step3_description">Set your Git author identity and SSH key for remote repositories. Configure one, both, or skip for now.</string>
+    <string name="onboarding_step3_skip">Skip for now</string>
+    <string name="onboarding_step3_settings_hint">You can manage Git &amp; SSH later in Settings.</string>
+    <string name="onboarding_btn_finish_launch">Finish &amp; Launch</string>
+    <string name="onboarding_git_user_title">Git Author</string>
+    <string name="onboarding_git_user_desc">Name &amp; email for commits</string>
+    <string name="onboarding_git_user_credentials">%1$s &lt;%2$s&gt;</string>
     <string name="onboarding_btn_configure">Configure</string>
     <string name="onboarding_btn_configured">Configured</string>
-    <string name="onboarding_ssh_keys_title">Configure SSH keys</string>
-    <string name="onboarding_ssh_keys_desc">Generate or import SSH keys for remote Git repositories.</string>
+    <string name="onboarding_ssh_keys_title">SSH Keys</string>
+    <string name="onboarding_ssh_keys_desc">Ed25519 key for remote repos</string>
     <string name="onboarding_ssh_not_configured">not configured</string>
-    <string name="onboarding_btn_copy">📋 Copy</string>
+    <string name="onboarding_btn_copy">COPY</string>
     <string name="onboarding_env_not_installed">Environment is not installed yet</string>
     <string name="onboarding_git_dialog_title">Configure Git User</string>
     <string name="onboarding_git_name_hint">Name (e.g. John Doe)</string>
@@ -103,4 +99,22 @@
     <string name="onboarding_ssh_copied">SSH public key copied to clipboard</string>
     <string name="onboarding_ssh_copy_failed">Failed to copy SSH key</string>
     <string name="onboarding_ssh_none_to_copy">No SSH key configured to copy</string>
+
+    <!-- Workspace Launcher -->
+    <string name="launcher_eyebrow">WORKSPACE LAUNCHER</string>
+    <string name="launcher_headline">Your workspace.</string>
+    <string name="launcher_headline_accent">workspace.</string>
+    <string name="launcher_files_title">Open File Manager</string>
+    <string name="launcher_files_desc">Browse Debian workspace files and directories</string>
+    <string name="launcher_chat_title">Open Assistant Chat</string>
+    <string name="launcher_chat_desc">Start an AI workspace chat session with local tools</string>
+    <string name="launcher_browser_title">Open Browser</string>
+    <string name="launcher_browser_desc">Launch integrated web view with AI browser MCP</string>
+    <string name="launcher_terminal_title">Open Terminal</string>
+    <string name="launcher_terminal_desc">Open local terminal session with full PTY/shell support</string>
+    <string name="launcher_section_system">SYSTEM</string>
+    <string name="launcher_settings_title">Settings</string>
+    <string name="launcher_settings_desc">Configure AI models, logs &amp; system options</string>
+    <string name="launcher_about_title">About</string>
+    <string name="launcher_about_desc">Version, architecture &amp; the author</string>
 </resources>

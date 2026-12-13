@@ -70,6 +70,13 @@ public class MainActivity extends FragmentActivity implements TabManager.TabList
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
+        android.view.Window window = getWindow();
+        if (window != null) {
+            int bgColor = Color.parseColor("#0B0C0F");
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(bgColor));
+            window.setStatusBarColor(bgColor);
+        }
+
         LogViewerService.getInstance().i("MainActivity", "MainActivity created with Tabbed Layout");
 
         if (Build.VERSION.SDK_INT >= 33) {

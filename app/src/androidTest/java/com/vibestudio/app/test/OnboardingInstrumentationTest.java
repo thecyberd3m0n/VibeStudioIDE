@@ -5,7 +5,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Looper;
 import android.view.View;
-import android.widget.Button;
 
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -91,25 +90,24 @@ public class OnboardingInstrumentationTest {
             Assert.assertNotNull("step1_layout should exist in OnboardingActivity", step1Layout);
             Assert.assertEquals("Step 1 should be visible initially", View.VISIBLE, step1Layout.getVisibility());
 
-            Button btnNext = act1.findViewById(R.id.btn_next);
-            btnNext.performClick();
+            com.vibestudio.app.ui.VibeCheckBox checkboxTos = act1.findViewById(R.id.checkbox_tos);
+            checkboxTos.setChecked(true);
+            View btnInstall = act1.findViewById(R.id.btn_install_debian);
+            btnInstall.performClick();
         });
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
 
-        // Step 2: Verify on Step 2, click Next to trigger background installation
+        // Step 2: Verify on Step 2 while background installation runs
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             Activity current = getCurrentActivity();
             Assert.assertNotNull("Activity should remain active on step 2", current);
             View step2Layout = current.findViewById(R.id.step2_layout);
-            Assert.assertEquals("Step 2 should be visible after clicking Next", View.VISIBLE, step2Layout.getVisibility());
-
-            Button btnNext = current.findViewById(R.id.btn_next);
-            btnNext.performClick();
+            Assert.assertEquals("Step 2 should be visible after starting install", View.VISIBLE, step2Layout.getVisibility());
         });
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
 
         // Step 3: Wait for environment installation background thread to finish safely
-        long timeoutMs = 120000; // 2 minutes max for libtermux bootstrap extraction
+        long timeoutMs = 120000; // 2 minutes max for bootstrap extraction
         startTime = System.currentTimeMillis();
         final boolean[] isCompleted = new boolean[]{false};
 
@@ -118,8 +116,8 @@ public class OnboardingInstrumentationTest {
             Activity current = getCurrentActivity();
             if (current != null && !current.isDestroyed() && !current.isFinishing()) {
                 InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
-                    Button btnNext = current.findViewById(R.id.btn_next);
-                    if (btnNext != null && btnNext.isEnabled() && "Finish & Launch".equals(btnNext.getText().toString())) {
+                    View btnContinue = current.findViewById(R.id.btn_step2_action);
+                    if (btnContinue != null && btnContinue.getVisibility() == View.VISIBLE) {
                         isCompleted[0] = true;
                     }
                 });
@@ -133,13 +131,24 @@ public class OnboardingInstrumentationTest {
 
         Assert.assertTrue("Environment installation should complete within timeout", isCompleted[0]);
 
-        // Step 4: Click 'Finish & Launch' button
+        // Step 4: Continue to Step 3 and skip Git setup to launch MainActivity
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             Activity current = getCurrentActivity();
             if (current != null && !current.isDestroyed() && !current.isFinishing()) {
-                Button btnNext = current.findViewById(R.id.btn_next);
-                if (btnNext != null && btnNext.isEnabled()) {
-                    btnNext.performClick();
+                View btnContinue = current.findViewById(R.id.btn_step2_action);
+                if (btnContinue != null && btnContinue.getVisibility() == View.VISIBLE) {
+                    btnContinue.performClick();
+                }
+            }
+        });
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Activity current = getCurrentActivity();
+            if (current != null && !current.isDestroyed() && !current.isFinishing()) {
+                View btnSkip = current.findViewById(R.id.btn_skip_step3);
+                if (btnSkip != null && btnSkip.getVisibility() == View.VISIBLE) {
+                    btnSkip.performClick();
                 }
             }
         });

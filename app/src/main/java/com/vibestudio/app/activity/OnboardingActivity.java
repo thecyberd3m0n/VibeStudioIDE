@@ -89,11 +89,12 @@ public class OnboardingActivity extends Activity {
     private boolean mLastLogLineIsError = false;
 
     private View mStep1Layout;
-    private View mLegacyStepsContainer;
     private View mStep2Layout;
     private View mStep3Layout;
     private VibeButton mBtnInstallDebian;
     private VibeButton mBtnStep2Action;
+    private VibeButton mBtnFinishLaunch;
+    private View mBtnSkipStep3;
     private VibeCheckBox mCheckboxTos;
     private ObjectAnimator mStep1CursorAnimator;
     private ObjectAnimator mStep2CursorAnimator;
@@ -102,28 +103,15 @@ public class OnboardingActivity extends Activity {
     private TextView mStatusBadgeText;
     private View mStep2Cursor;
 
-    private TextView mStep1Indicator;
-    private TextView mStep2Indicator;
-    private TextView mStep3Indicator;
-
-    private TextView mStep1Title;
-    private TextView mStep2Title;
-    private TextView mStep3Title;
-
     private Button mBtnConfigGitUser;
-    private TextView mTxtGitUserCheckmark;
     private TextView mTxtGitUserCredentials;
     private Button mBtnConfigSshKeys;
-    private TextView mTxtSshKeysCheckmark;
-    private EditText mTxtSshPublicKey;
-    private Button mBtnCopySshKey;
+    private View mSshKeyContainer;
+    private TextView mTxtSshPublicKey;
 
     private TextView mStatusMessage;
     private TextView mInstallLogText;
     private ScrollView mInstallLogScroll;
-
-    private Button mBtnBack;
-    private Button mBtnNext;
 
     private Handler mHandler;
     private DatabaseHelper mDbHelper;
@@ -165,7 +153,6 @@ public class OnboardingActivity extends Activity {
             mHandler = new Handler(Looper.getMainLooper());
 
             mStep1Layout = findViewById(R.id.step1_layout);
-            mLegacyStepsContainer = findViewById(R.id.legacy_steps_container);
             mStep2Layout = findViewById(R.id.step2_layout);
             mStep3Layout = findViewById(R.id.step3_layout);
 
@@ -173,6 +160,8 @@ public class OnboardingActivity extends Activity {
                     R.string.onboarding_step1_headline, R.string.onboarding_step1_headline_accent);
             applyAccentWord(findViewById(R.id.onboarding_step2_title),
                     R.string.onboarding_step2_headline, R.string.onboarding_step2_headline_accent);
+            applyAccentWord(findViewById(R.id.onboarding_step3_title),
+                    R.string.onboarding_step3_headline, R.string.onboarding_step3_headline_accent);
 
             View workspaceCard = findViewById(R.id.workspace_preview_card);
             if (workspaceCard != null) {
@@ -254,89 +243,40 @@ public class OnboardingActivity extends Activity {
                 });
             }
 
-            mStep1Indicator = (TextView) findViewById(R.id.step1_indicator);
-            mStep2Indicator = (TextView) findViewById(R.id.step2_indicator);
-            mStep3Indicator = (TextView) findViewById(R.id.step3_indicator);
+            mBtnConfigGitUser = findViewById(R.id.btn_config_git_user);
+            mTxtGitUserCredentials = findViewById(R.id.txt_git_user_credentials);
+            mBtnConfigSshKeys = findViewById(R.id.btn_config_ssh_keys);
+            mSshKeyContainer = findViewById(R.id.ssh_key_container);
+            mTxtSshPublicKey = findViewById(R.id.txt_ssh_public_key);
+            View btnCopySshKey = findViewById(R.id.btn_copy_ssh_key);
 
-            mStep1Title = (TextView) findViewById(R.id.step1_title);
-            mStep2Title = (TextView) findViewById(R.id.step2_title);
-            mStep3Title = (TextView) findViewById(R.id.step3_title);
-
-            mBtnConfigGitUser = (Button) findViewById(R.id.btn_config_git_user);
-            mTxtGitUserCheckmark = (TextView) findViewById(R.id.txt_git_user_checkmark);
-            mTxtGitUserCredentials = (TextView) findViewById(R.id.txt_git_user_credentials);
-            mBtnConfigSshKeys = (Button) findViewById(R.id.btn_config_ssh_keys);
-            mTxtSshKeysCheckmark = (TextView) findViewById(R.id.txt_ssh_keys_checkmark);
-            mTxtSshPublicKey = (EditText) findViewById(R.id.txt_ssh_public_key);
-            mBtnCopySshKey = (Button) findViewById(R.id.btn_copy_ssh_key);
-
-            if (mBtnCopySshKey != null) {
-                mBtnCopySshKey.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        copySshPublicKeyToClipboard();
-                    }
-                });
+            if (btnCopySshKey != null) {
+                btnCopySshKey.setOnClickListener(v -> copySshPublicKeyToClipboard());
             }
 
             if (mBtnConfigGitUser != null) {
-                mBtnConfigGitUser.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        onConfigureGitUserRequested();
-                    }
-                });
+                mBtnConfigGitUser.setOnClickListener(v -> onConfigureGitUserRequested());
             }
 
             if (mBtnConfigSshKeys != null) {
-                mBtnConfigSshKeys.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        onConfigureSshKeysRequested();
-                    }
-                });
+                mBtnConfigSshKeys.setOnClickListener(v -> onConfigureSshKeysRequested());
             }
 
-            mStatusMessage = (TextView) findViewById(R.id.status_message);
-            mInstallLogText = (TextView) findViewById(R.id.install_log_text);
-            mInstallLogScroll = (ScrollView) findViewById(R.id.install_log_scroll);
+            mBtnFinishLaunch = findViewById(R.id.btn_finish_launch);
+            if (mBtnFinishLaunch != null) {
+                mBtnFinishLaunch.setOnClickListener(v -> navigateToMain());
+            }
 
-            mBtnBack = (Button) findViewById(R.id.btn_back);
-            mBtnNext = (Button) findViewById(R.id.btn_next);
+            mBtnSkipStep3 = findViewById(R.id.btn_skip_step3);
+            if (mBtnSkipStep3 != null) {
+                mBtnSkipStep3.setOnClickListener(v -> navigateToMain());
+            }
+
+            mStatusMessage = findViewById(R.id.status_message);
+            mInstallLogText = findViewById(R.id.install_log_text);
+            mInstallLogScroll = findViewById(R.id.install_log_scroll);
 
             updateStepUi();
-
-            mBtnNext.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (mCurrentStep < 3) {
-                        if (mCurrentStep == 2 && !mIsInstalled) {
-                            return;
-                        }
-                        mCurrentStep++;
-                        updateStepUi();
-                        if (mCurrentStep == 2 && !mIsInstalled && !mIsInstalling) {
-                            installTermux2ndStep();
-                        } else if (mCurrentStep == 3) {
-                            configureGit3rdStep();
-                        }
-                    } else if (mCurrentStep == 3) {
-                        navigateToMain();
-                    }
-                }
-            });
-
-            mBtnBack.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (mCurrentStep == 3) {
-                        navigateToMain();
-                    } else if (mCurrentStep > 1 && !mIsInstalling) {
-                        mCurrentStep--;
-                        updateStepUi();
-                    }
-                }
-            });
         } catch (Throwable t) {
             CrashHandler.getInstance().logError("OnboardingActivity", "Error in onCreate", t);
             throw t;
@@ -424,16 +364,7 @@ public class OnboardingActivity extends Activity {
     private void updateStepUi() {
         mStep1Layout.setVisibility(mCurrentStep == 1 ? View.VISIBLE : View.GONE);
         mStep2Layout.setVisibility(mCurrentStep == 2 ? View.VISIBLE : View.GONE);
-        if (mLegacyStepsContainer != null) {
-            mLegacyStepsContainer.setVisibility(mCurrentStep == 3 ? View.VISIBLE : View.GONE);
-        }
         mStep3Layout.setVisibility(mCurrentStep == 3 ? View.VISIBLE : View.GONE);
-
-        updateIndicator(mStep1Indicator, mStep1Title, mCurrentStep == 1, mCurrentStep > 1);
-        updateIndicator(mStep2Indicator, mStep2Title, mCurrentStep == 2, mCurrentStep > 2 || mIsInstalled);
-        if (mStep3Indicator != null && mStep3Title != null) {
-            updateIndicator(mStep3Indicator, mStep3Title, mCurrentStep == 3, false);
-        }
 
         if (mCurrentStep == 2) {
             updateStatusBadge(mInstallFailed, mIsInstalled);
@@ -452,111 +383,62 @@ public class OnboardingActivity extends Activity {
                 }
             }
         }
-
-        if (mCurrentStep == 3) {
-            mBtnBack.setText(R.string.onboarding_btn_later);
-            mBtnBack.setVisibility(View.VISIBLE);
-        } else {
-            mBtnBack.setText(R.string.onboarding_btn_back);
-            mBtnBack.setVisibility(mCurrentStep > 1 && !mIsInstalling ? View.VISIBLE : View.INVISIBLE);
-        }
-
-        if (mCurrentStep == 1) {
-            mBtnNext.setText(R.string.onboarding_btn_next);
-            mBtnNext.setEnabled(true);
-        } else if (mCurrentStep == 2) {
-            if (mIsInstalled) {
-                mBtnNext.setText(R.string.onboarding_btn_next);
-                mBtnNext.setEnabled(true);
-            } else {
-                mBtnNext.setText(R.string.onboarding_btn_installing);
-                mBtnNext.setEnabled(false);
-            }
-        } else if (mCurrentStep == 3) {
-            mBtnNext.setText(R.string.onboarding_btn_finish_launch);
-        }
     }
 
     public void configureGit3rdStep() {
         if (!mIsInstalled) return;
 
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                final boolean gitUserConfigured = GitManager.getInstance().isGitUserConfigured(OnboardingActivity.this);
-                final boolean sshKeysConfigured = GitManager.getInstance().isSshKeyConfigured(OnboardingActivity.this);
-                final String gitUserName = GitManager.getInstance().getGitUserName(OnboardingActivity.this);
-                final String gitUserEmail = GitManager.getInstance().getGitUserEmail(OnboardingActivity.this);
-                final String pubKey = GitManager.getInstance().getSshPublicKey(OnboardingActivity.this);
+        new Thread(() -> {
+            final boolean gitUserConfigured = GitManager.getInstance().isGitUserConfigured(OnboardingActivity.this);
+            final boolean sshKeysConfigured = GitManager.getInstance().isSshKeyConfigured(OnboardingActivity.this);
+            final String gitUserName = GitManager.getInstance().getGitUserName(OnboardingActivity.this);
+            final String gitUserEmail = GitManager.getInstance().getGitUserEmail(OnboardingActivity.this);
+            final String pubKey = GitManager.getInstance().getSshPublicKey(OnboardingActivity.this);
 
-                mHandler.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (mStep3Indicator != null && mStep3Title != null) {
-                            updateIndicator(mStep3Indicator, mStep3Title, mCurrentStep == 3, gitUserConfigured);
-                        }
+            mHandler.post(() -> {
+                if (mBtnConfigGitUser != null) {
+                    mBtnConfigGitUser.setText(gitUserConfigured
+                            ? R.string.onboarding_btn_configured
+                            : R.string.onboarding_btn_configure);
+                    mBtnConfigGitUser.setEnabled(!gitUserConfigured);
+                    mBtnConfigGitUser.setTextColor(Color.parseColor(gitUserConfigured ? "#6E7485" : "#34E5C0"));
+                }
 
-                        if (mBtnConfigGitUser != null) {
-                            if (gitUserConfigured) {
-                                mBtnConfigGitUser.setText(R.string.onboarding_btn_configured);
-                                mBtnConfigGitUser.setEnabled(false);
-                                mBtnConfigGitUser.setBackgroundResource(R.drawable.bg_btn_secondary);
-                            } else {
-                                mBtnConfigGitUser.setText(R.string.onboarding_btn_configure);
-                                mBtnConfigGitUser.setEnabled(true);
-                                mBtnConfigGitUser.setBackgroundResource(R.drawable.bg_btn_primary);
-                            }
-                        }
-
-                        if (mTxtGitUserCheckmark != null) {
-                            mTxtGitUserCheckmark.setVisibility(gitUserConfigured ? View.VISIBLE : View.GONE);
-                        }
-
-                        if (mTxtGitUserCredentials != null) {
-                            if (gitUserConfigured && gitUserName != null && !gitUserName.isEmpty() && gitUserEmail != null && !gitUserEmail.isEmpty()) {
-                                mTxtGitUserCredentials.setText(getString(R.string.onboarding_git_user_credentials, gitUserName, gitUserEmail));
-                                mTxtGitUserCredentials.setVisibility(View.VISIBLE);
-                            } else {
-                                mTxtGitUserCredentials.setVisibility(View.GONE);
-                            }
-                        }
-
-                        if (mBtnConfigSshKeys != null) {
-                            if (sshKeysConfigured) {
-                                mBtnConfigSshKeys.setText(R.string.onboarding_btn_configured);
-                                mBtnConfigSshKeys.setEnabled(false);
-                                mBtnConfigSshKeys.setBackgroundResource(R.drawable.bg_btn_secondary);
-                            } else {
-                                mBtnConfigSshKeys.setText(R.string.onboarding_btn_configure);
-                                mBtnConfigSshKeys.setEnabled(true);
-                                mBtnConfigSshKeys.setBackgroundResource(R.drawable.bg_btn_primary);
-                            }
-                        }
-
-                        if (mTxtSshKeysCheckmark != null) {
-                            mTxtSshKeysCheckmark.setVisibility(sshKeysConfigured ? View.VISIBLE : View.GONE);
-                        }
-
-                        if (mTxtSshPublicKey != null) {
-                            if (pubKey != null && !pubKey.trim().isEmpty()) {
-                                mTxtSshPublicKey.setText(pubKey);
-                            } else {
-                                mTxtSshPublicKey.setText(R.string.onboarding_ssh_not_configured);
-                            }
-                        }
-
-                        if (mCurrentStep == 3) {
-                            if (gitUserConfigured) {
-                                mBtnNext.setEnabled(true);
-                                mBtnNext.setBackgroundResource(R.drawable.bg_btn_primary);
-                            } else {
-                                mBtnNext.setEnabled(false);
-                                mBtnNext.setBackgroundResource(R.drawable.bg_btn_secondary);
-                            }
-                        }
+                if (mTxtGitUserCredentials != null) {
+                    if (gitUserConfigured && gitUserName != null && !gitUserName.isEmpty()
+                            && gitUserEmail != null && !gitUserEmail.isEmpty()) {
+                        mTxtGitUserCredentials.setText(
+                                getString(R.string.onboarding_git_user_credentials, gitUserName, gitUserEmail));
+                        mTxtGitUserCredentials.setVisibility(View.VISIBLE);
+                    } else {
+                        mTxtGitUserCredentials.setVisibility(View.GONE);
                     }
-                });
-            }
+                }
+
+                if (mBtnConfigSshKeys != null) {
+                    mBtnConfigSshKeys.setText(sshKeysConfigured
+                            ? R.string.onboarding_btn_configured
+                            : R.string.onboarding_btn_generate);
+                    mBtnConfigSshKeys.setEnabled(!sshKeysConfigured);
+                    mBtnConfigSshKeys.setTextColor(Color.parseColor(sshKeysConfigured ? "#6E7485" : "#34E5C0"));
+                }
+
+                boolean hasPubKey = pubKey != null && !pubKey.trim().isEmpty();
+                if (mTxtSshPublicKey != null) {
+                    mTxtSshPublicKey.setText(hasPubKey ? pubKey : getString(R.string.onboarding_ssh_not_configured));
+                }
+                if (mSshKeyContainer != null) {
+                    mSshKeyContainer.setVisibility(hasPubKey ? View.VISIBLE : View.GONE);
+                }
+
+                boolean anyConfigured = gitUserConfigured || sshKeysConfigured;
+                if (mBtnFinishLaunch != null) {
+                    mBtnFinishLaunch.setVisibility(anyConfigured ? View.VISIBLE : View.GONE);
+                }
+                if (mBtnSkipStep3 != null) {
+                    mBtnSkipStep3.setVisibility(anyConfigured ? View.GONE : View.VISIBLE);
+                }
+            });
         }).start();
     }
 
@@ -684,25 +566,6 @@ public class OnboardingActivity extends Activity {
 
         builder.setNegativeButton(R.string.onboarding_btn_cancel, null);
         builder.show();
-    }
-
-    private void updateIndicator(TextView indicator, TextView title, boolean isActive, boolean isDone) {
-        if (isActive) {
-            indicator.setBackgroundResource(R.drawable.bg_step_circle_active);
-            indicator.setTextColor(Color.WHITE);
-            title.setTextColor(Color.WHITE);
-            title.setTypeface(null, Typeface.BOLD);
-        } else if (isDone) {
-            indicator.setBackgroundResource(R.drawable.bg_step_circle_active);
-            indicator.setTextColor(Color.WHITE);
-            title.setTextColor(Color.parseColor("#AAAAAA"));
-            title.setTypeface(null, Typeface.NORMAL);
-        } else {
-            indicator.setBackgroundResource(R.drawable.bg_step_circle_inactive);
-            indicator.setTextColor(Color.parseColor("#888888"));
-            title.setTextColor(Color.parseColor("#666666"));
-            title.setTypeface(null, Typeface.NORMAL);
-        }
     }
 
     private void appendLog(final String text) {
