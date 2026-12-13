@@ -5,6 +5,7 @@ import android.os.Build;
 import android.text.Html;
 import android.text.Spanned;
 
+import com.vibestudio.app.R;
 import com.vibestudio.app.chat.model.ChatMessage;
 import com.vibestudio.app.tab.TabType;
 
@@ -19,6 +20,11 @@ public class EditorToolMessage extends BaseToolMessageView {
     @Override
     protected String getToolIcon() {
         return "📝";
+    }
+
+    @Override
+    protected int getToolIconRes() {
+        return R.drawable.ic_tool_editor;
     }
 
     @Override
@@ -73,8 +79,8 @@ public class EditorToolMessage extends BaseToolMessageView {
 
                         String lineRange = (start == end) ? " [line " + start + "]" : " [lines " + start + "-" + end + "]";
                         String diffHtml = "Updated " + path + lineRange + " ("
-                                + "<font color=\"#4CAF50\">+" + addedLines + "</font>, "
-                                + "<font color=\"#F44336\">-" + removedLines + "</font>)";
+                                + "<font color=\"#34E5C0\">+" + addedLines + "</font>, "
+                                + "<font color=\"#F87171\">-" + removedLines + "</font>)";
 
                         formattedContent = parseHtml(diffHtml);
 
@@ -86,8 +92,8 @@ public class EditorToolMessage extends BaseToolMessageView {
                         int removedLines = 0;
 
                         String diffHtml = "Updated " + path + " [at line " + line + "] ("
-                                + "<font color=\"#4CAF50\">+" + addedLines + "</font>, "
-                                + "<font color=\"#F44336\">-" + removedLines + "</font>)";
+                                + "<font color=\"#34E5C0\">+" + addedLines + "</font>, "
+                                + "<font color=\"#F87171\">-" + removedLines + "</font>)";
 
                         formattedContent = parseHtml(diffHtml);
 

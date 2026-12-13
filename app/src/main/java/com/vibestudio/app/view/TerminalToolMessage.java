@@ -2,6 +2,7 @@ package com.vibestudio.app.view;
 
 import android.content.Context;
 
+import com.vibestudio.app.R;
 import com.vibestudio.app.chat.model.ChatMessage;
 import com.vibestudio.app.mcp.McpClientManager;
 import com.vibestudio.app.tab.TabType;
@@ -17,6 +18,11 @@ public class TerminalToolMessage extends BaseToolMessageView {
     @Override
     protected String getToolIcon() {
         return "💻";
+    }
+
+    @Override
+    protected int getToolIconRes() {
+        return R.drawable.ic_tool_terminal;
     }
 
     @Override
@@ -37,6 +43,10 @@ public class TerminalToolMessage extends BaseToolMessageView {
     @Override
     protected CharSequence formatToolContent(ChatMessage msg) {
         if (msg == null) return "";
+        String text = msg.getText();
+        if (text != null && text.contains("[MCP Tool Execution Output")) {
+            return null;
+        }
 
         String toolName = msg.getToolName();
         if (toolName != null && !toolName.isEmpty()) {
@@ -49,7 +59,6 @@ public class TerminalToolMessage extends BaseToolMessageView {
             return "Executing " + toolName + "...";
         }
 
-        String text = msg.getText();
         return text != null ? text : "";
     }
 

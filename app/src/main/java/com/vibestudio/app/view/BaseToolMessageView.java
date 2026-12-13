@@ -3,13 +3,18 @@ package com.vibestudio.app.view;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.annotation.DrawableRes;
+import androidx.core.content.res.ResourcesCompat;
 import androidx.fragment.app.FragmentActivity;
 
+import com.vibestudio.app.R;
 import com.vibestudio.app.activity.MainActivity;
 import com.vibestudio.app.chat.model.ChatMessage;
 import com.vibestudio.app.tab.TabItem;
@@ -20,9 +25,9 @@ import com.vibestudio.app.util.FontUtils;
 public abstract class BaseToolMessageView extends LinearLayout {
 
     private final LinearLayout mHeaderLayout;
-    private final TextView mTvIcon;
+    private final ImageView mIvIcon;
     private final TextView mTvHeaderTitle;
-    private final TextView mTvExpandArrow;
+    private final ImageView mIvExpandArrow;
 
     private final LinearLayout mBodyLayout;
     protected final TextView mTvBodyContent;
@@ -38,53 +43,62 @@ public abstract class BaseToolMessageView extends LinearLayout {
                 LayoutParams.MATCH_PARENT,
                 LayoutParams.WRAP_CONTENT
         );
-        containerParams.setMargins(0, 8, 0, 8);
         setLayoutParams(containerParams);
 
         Typeface monoTypeface = FontUtils.getMonospaceTypeface(context);
+        Typeface poppinsSemiBold = ResourcesCompat.getFont(context, R.font.poppins_semibold);
 
         // --- HEADER LAYOUT ---
         mHeaderLayout = new LinearLayout(context);
         mHeaderLayout.setOrientation(LinearLayout.HORIZONTAL);
         mHeaderLayout.setGravity(Gravity.CENTER_VERTICAL);
-        mHeaderLayout.setPadding(24, 14, 24, 14);
-        mHeaderLayout.setBackgroundColor(Color.parseColor("#181822")); // VSCode dark header style
+        mHeaderLayout.setPadding(dp(context, 12), dp(context, 9), dp(context, 12), dp(context, 6));
+        mHeaderLayout.setBackgroundColor(Color.TRANSPARENT);
 
-        mTvIcon = new TextView(context);
-        mTvIcon.setText(getToolIcon());
-        mTvIcon.setTextSize(14);
-        mTvIcon.setPadding(0, 0, 16, 0);
+        mIvIcon = new ImageView(context);
+        mIvIcon.setImageResource(getToolIconRes());
+        int iconSize = dp(context, 14);
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(iconSize, iconSize);
+        iconParams.setMargins(0, 0, dp(context, 8), 0);
+        mIvIcon.setLayoutParams(iconParams);
 
         mTvHeaderTitle = new TextView(context);
         mTvHeaderTitle.setText(getHeaderTitle());
-        mTvHeaderTitle.setTextColor(Color.parseColor("#CCCCCC"));
-        mTvHeaderTitle.setTextSize(13);
-        mTvHeaderTitle.setTypeface(monoTypeface, Typeface.BOLD);
+        mTvHeaderTitle.setTextColor(Color.parseColor("#E6EAF2"));
+        mTvHeaderTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        if (poppinsSemiBold != null) {
+            mTvHeaderTitle.setTypeface(poppinsSemiBold);
+        } else {
+            mTvHeaderTitle.setTypeface(null, Typeface.BOLD);
+        }
+        mTvHeaderTitle.setIncludeFontPadding(false);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.0f);
         mTvHeaderTitle.setLayoutParams(titleParams);
 
-        mTvExpandArrow = new TextView(context);
-        mTvExpandArrow.setText("▲"); // Expanded by default
-        mTvExpandArrow.setTextColor(Color.parseColor("#007ACC"));
-        mTvExpandArrow.setTextSize(11);
-        mTvExpandArrow.setPadding(12, 0, 0, 0);
+        mIvExpandArrow = new ImageView(context);
+        mIvExpandArrow.setImageResource(R.drawable.ic_chevron_up);
+        int arrowSize = dp(context, 13);
+        LinearLayout.LayoutParams arrowParams = new LinearLayout.LayoutParams(arrowSize, arrowSize);
+        arrowParams.setMargins(dp(context, 8), 0, 0, 0);
+        mIvExpandArrow.setLayoutParams(arrowParams);
 
-        mHeaderLayout.addView(mTvIcon);
+        mHeaderLayout.addView(mIvIcon);
         mHeaderLayout.addView(mTvHeaderTitle);
-        mHeaderLayout.addView(mTvExpandArrow);
+        mHeaderLayout.addView(mIvExpandArrow);
 
         // --- BODY LAYOUT ---
         mBodyLayout = new LinearLayout(context);
         mBodyLayout.setOrientation(LinearLayout.VERTICAL);
-        mBodyLayout.setPadding(24, 16, 24, 16);
-        mBodyLayout.setBackgroundColor(Color.parseColor("#111116")); // Darker body fill
-        mBodyLayout.setVisibility(View.VISIBLE); // Expanded by default
+        mBodyLayout.setPadding(dp(context, 12), dp(context, 2), dp(context, 12), dp(context, 10));
+        mBodyLayout.setBackgroundColor(Color.TRANSPARENT);
+        mBodyLayout.setVisibility(View.VISIBLE);
 
         mTvBodyContent = new TextView(context);
-        mTvBodyContent.setTextColor(Color.parseColor("#A0A0A0"));
-        mTvBodyContent.setTextSize(12);
+        mTvBodyContent.setTextColor(Color.parseColor("#8E95A6"));
+        mTvBodyContent.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         mTvBodyContent.setTypeface(monoTypeface);
-        mTvBodyContent.setTextIsSelectable(false); // Disables internal text-selection touch stealing so body click fires
+        mTvBodyContent.setLineSpacing(dp(context, 2), 1.0f);
+        mTvBodyContent.setTextIsSelectable(false);
 
         mBodyLayout.addView(mTvBodyContent);
 
@@ -104,6 +118,11 @@ public abstract class BaseToolMessageView extends LinearLayout {
     protected abstract String getHeaderTitle();
     protected abstract int getTargetNavigationIndex();
 
+    @DrawableRes
+    protected int getToolIconRes() {
+        return R.drawable.ic_tool_terminal;
+    }
+
     protected TabType getTargetTabType() {
         return null;
     }
@@ -111,7 +130,7 @@ public abstract class BaseToolMessageView extends LinearLayout {
     private void toggleExpand() {
         mIsExpanded = !mIsExpanded;
         mBodyLayout.setVisibility(mIsExpanded ? View.VISIBLE : View.GONE);
-        mTvExpandArrow.setText(mIsExpanded ? "▲" : "▼");
+        mIvExpandArrow.setImageResource(mIsExpanded ? R.drawable.ic_chevron_up : R.drawable.ic_chevron_down);
     }
 
     private void navigateToTool() {
@@ -140,17 +159,17 @@ public abstract class BaseToolMessageView extends LinearLayout {
     public void setErrorState(boolean isError) {
         mIsErrorState = isError;
         if (isError) {
-            mHeaderLayout.setBackgroundColor(Color.parseColor("#4A1520")); // Header more red
-            mBodyLayout.setBackgroundColor(Color.parseColor("#241014"));   // Content background slightly red
-            mTvHeaderTitle.setTextColor(Color.parseColor("#FF9999"));
-            mTvExpandArrow.setTextColor(Color.parseColor("#FF5555"));
-            mTvBodyContent.setTextColor(Color.parseColor("#FFB0B0"));
+            setBackgroundColor(Color.parseColor("#241117"));
+            mTvHeaderTitle.setTextColor(Color.parseColor("#F87171"));
+            mIvIcon.setColorFilter(Color.parseColor("#F87171"));
+            mIvExpandArrow.setColorFilter(Color.parseColor("#F87171"));
+            mTvBodyContent.setTextColor(Color.parseColor("#FCA5A5"));
         } else {
-            mHeaderLayout.setBackgroundColor(Color.parseColor("#181822"));
-            mBodyLayout.setBackgroundColor(Color.parseColor("#111116"));
-            mTvHeaderTitle.setTextColor(Color.parseColor("#CCCCCC"));
-            mTvExpandArrow.setTextColor(Color.parseColor("#007ACC"));
-            mTvBodyContent.setTextColor(Color.parseColor("#A0A0A0"));
+            setBackgroundColor(Color.TRANSPARENT);
+            mTvHeaderTitle.setTextColor(Color.parseColor("#E6EAF2"));
+            mIvIcon.clearColorFilter();
+            mIvExpandArrow.clearColorFilter();
+            mTvBodyContent.setTextColor(Color.parseColor("#8E95A6"));
         }
     }
 
@@ -213,5 +232,10 @@ public abstract class BaseToolMessageView extends LinearLayout {
         if (msg != null && (msg.isError() || isErrorContent(msg.getText()))) {
             setErrorState(true);
         }
+    }
+
+    private static int dp(Context context, int value) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, value, context.getResources().getDisplayMetrics()));
     }
 }

@@ -2,6 +2,7 @@ package com.vibestudio.app.view;
 
 import android.content.Context;
 
+import com.vibestudio.app.R;
 import com.vibestudio.app.chat.model.ChatMessage;
 import com.vibestudio.app.tab.TabType;
 
@@ -16,6 +17,11 @@ public class FileToolMessage extends BaseToolMessageView {
     @Override
     protected String getToolIcon() {
         return "📁";
+    }
+
+    @Override
+    protected int getToolIconRes() {
+        return R.drawable.ic_tool_file;
     }
 
     @Override

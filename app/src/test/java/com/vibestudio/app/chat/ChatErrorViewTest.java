@@ -48,8 +48,8 @@ public class ChatErrorViewTest {
         fragment.onMessageAdded(errorMsg);
 
         // Retrieve mChatContainer inside ScrollView
-        LinearLayout rootLayout = (LinearLayout) root;
-        android.widget.ScrollView scrollView = (android.widget.ScrollView) rootLayout.getChildAt(0);
+        android.widget.ScrollView scrollView = root.findViewById(com.vibestudio.app.R.id.chat_scroll);
+        assertNotNull(scrollView);
         LinearLayout chatContainer = (LinearLayout) scrollView.getChildAt(0);
 
         assertNotNull(chatContainer);

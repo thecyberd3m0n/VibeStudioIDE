@@ -117,4 +117,18 @@
     <string name="launcher_settings_desc">Configure AI models, logs &amp; system options</string>
     <string name="launcher_about_title">About</string>
     <string name="launcher_about_desc">Version, architecture &amp; the author</string>
+
+    <!-- Agentic Chat -->
+    <string name="chat_title">Agentic Chat</string>
+    <string name="chat_default_badge">CHAT</string>
+    <string name="chat_user_eyebrow">YOU</string>
+    <string name="chat_reasoning_title">Reasoning summary</string>
+    <string name="chat_tool_activity_title">TOOL ACTIVITY</string>
+    <string name="chat_agent_changes_title">Agent Changes (%1$d)</string>
+    <string name="chat_btn_keep">Keep</string>
+    <string name="chat_btn_undo">Undo</string>
+    <string name="chat_input_hint">Message VibeStudio IDE...</string>
+    <string name="chat_attach_content_desc">Attach photo or file</string>
+    <string name="chat_send_content_desc">Send message</string>
+    <string name="chat_char_counter">%1$d/%2$d characters</string>
 </resources>

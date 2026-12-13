@@ -46,13 +46,16 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.HorizontalScrollView;
 import android.widget.TextView;
+import io.noties.markwon.AbstractMarkwonPlugin;
 import io.noties.markwon.Markwon;
+import io.noties.markwon.core.MarkwonTheme;
 import io.noties.markwon.ext.strikethrough.StrikethroughPlugin;
 import io.noties.markwon.ext.tables.TablePlugin;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.res.ResourcesCompat;
 import androidx.fragment.app.Fragment;
 
 import com.vibestudio.app.R;
@@ -61,12 +64,15 @@ import com.vibestudio.app.chat.model.ChatMessage;
 import com.vibestudio.app.chat.session.ChatSession;
 import com.vibestudio.app.chat.skills.Skill;
 import java.util.ArrayList;
+import java.util.Locale;
 
 import com.vibestudio.app.chat.safety.WorkspaceChangesetTracker;
-import android.widget.Button;
 import com.vibestudio.app.chat.session.ChatSessionManager;
 import com.vibestudio.app.mcp.ToolMessageFactory;
+import com.vibestudio.app.tab.TabItem;
 import com.vibestudio.app.view.BaseToolMessageView;
+import com.vibestudio.app.view.CustomStatusToolMessage;
+import com.vibestudio.app.view.ToolActivityGroupView;
 
 import java.util.List;
 
@@ -99,19 +105,20 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
     private HorizontalScrollView mAttachmentsPreviewScroll;
     private final List<ChatAttachment> mPendingAttachments = new ArrayList<>();
 
-
+    private ImageView mScopeIcon;
+    private TextView mHeaderSubtitle;
+    private TextView mSessionBadge;
     private ScrollView mChatScroll;
     private LinearLayout mChatContainer;
     private EditText mMsgInput;
     private FrameLayout mBtnActionButton;
-    private TextView mTvActionIcon;
+    private ImageView mIvActionIcon;
     private TextView mTvCharCounter;
     private Markwon mMarkwon;
     private ProgressBar mProgressBar;
     private LinearLayout mChangesetBar;
 
     private LinearLayout mSkillAutocompleteContainer;
-    private ScrollView mSkillAutocompleteScroll;
     private LinearLayout mSkillAutocompleteList;
 
     public static ChatFragment newInstance(ChatSession session) {
@@ -155,64 +162,30 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
         final Context context = getContext();
         if (context == null) return null;
 
-        LinearLayout layout = new LinearLayout(context);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(16, 16, 16, 16);
-        layout.setBackgroundColor(Color.parseColor("#1E1E1E"));
+        View root = inflater.inflate(R.layout.fragment_chat, container, false);
 
-        mChatScroll = new ScrollView(context);
-        mChatContainer = new LinearLayout(context);
-        mChatContainer.setOrientation(LinearLayout.VERTICAL);
-        mChatScroll.addView(mChatContainer);
+        mScopeIcon = root.findViewById(R.id.chat_scope_icon);
+        mHeaderSubtitle = root.findViewById(R.id.chat_header_subtitle);
+        mSessionBadge = root.findViewById(R.id.chat_session_badge);
+        mChatScroll = root.findViewById(R.id.chat_scroll);
+        mChatContainer = root.findViewById(R.id.chat_container);
+        mSkillAutocompleteContainer = root.findViewById(R.id.skill_autocomplete_container);
+        mSkillAutocompleteList = root.findViewById(R.id.skill_autocomplete_list);
+        mProgressBar = root.findViewById(R.id.chat_progress_bar);
+        mChangesetBar = root.findViewById(R.id.chat_changeset_bar);
+        mAttachmentsPreviewScroll = root.findViewById(R.id.chat_attachments_scroll);
+        mAttachmentsPreviewContainer = root.findViewById(R.id.chat_attachments_container);
+        mMsgInput = root.findViewById(R.id.chat_msg_input);
+        mBtnActionButton = root.findViewById(R.id.btn_chat_action);
+        mIvActionIcon = root.findViewById(R.id.iv_chat_action_icon);
+        mTvCharCounter = root.findViewById(R.id.tv_char_counter);
 
-        LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(MATCH_PARENT, 0, 1.0f);
-        mChatScroll.setLayoutParams(scrollParams);
-
-        mProgressBar = new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
-        mProgressBar.setIndeterminate(true);
-        mProgressBar.setVisibility(View.GONE);
-
-        mAttachmentsPreviewScroll = new HorizontalScrollView(context);
-        mAttachmentsPreviewScroll.setLayoutParams(new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        mAttachmentsPreviewScroll.setVisibility(View.GONE);
-        mAttachmentsPreviewScroll.setPadding(0, 0, 0, 8);
-
-        mAttachmentsPreviewContainer = new LinearLayout(context);
-        mAttachmentsPreviewContainer.setOrientation(LinearLayout.HORIZONTAL);
-        mAttachmentsPreviewScroll.addView(mAttachmentsPreviewContainer);
-
-        LinearLayout inputRow = new LinearLayout(context);
-        inputRow.setOrientation(LinearLayout.HORIZONTAL);
-        inputRow.setGravity(Gravity.CENTER_VERTICAL);
-        inputRow.setPadding(0, 12, 0, 0);
-
-        int addBtnSizePx = dpToPx(context, 48);
-        FrameLayout btnAdd = new FrameLayout(context);
-        LinearLayout.LayoutParams addBtnParams = new LinearLayout.LayoutParams(addBtnSizePx, addBtnSizePx);
-        addBtnParams.setMargins(0, 0, 12, 0);
-        btnAdd.setLayoutParams(addBtnParams);
-        btnAdd.setBackgroundResource(R.drawable.round_add_button_bg);
-
-        TextView tvAddIcon = new TextView(context);
-        tvAddIcon.setText("+");
-        tvAddIcon.setTextColor(Color.parseColor("#A0A0A0"));
-        tvAddIcon.setTextSize(24);
-        tvAddIcon.setTypeface(null, Typeface.BOLD);
-        FrameLayout.LayoutParams addIconParams = new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        addIconParams.gravity = Gravity.CENTER;
-        tvAddIcon.setLayoutParams(addIconParams);
-        btnAdd.addView(tvAddIcon);
-
+        View btnAdd = root.findViewById(R.id.btn_chat_add);
         btnAdd.setOnClickListener(v -> showAttachmentDropdown(v, context));
 
-        inputRow.addView(btnAdd);
-
-        mMsgInput = new EditText(context);
-        mMsgInput.setHint("Message VibeStudio...");
-        mMsgInput.setHintTextColor(Color.parseColor("#666666"));
-        mMsgInput.setTextColor(Color.parseColor("#FFFFFF"));
-        mMsgInput.setBackgroundColor(Color.parseColor("#1E1E24"));
-        mMsgInput.setPadding(24, 20, 24, 20);
+        updateHeaderScope();
+        updateSessionBadge();
+        root.post(this::updateSessionBadge);
 
         mMsgInput.setFilters(new InputFilter[] {
             new InputFilter() {
@@ -253,43 +226,7 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
             new InputFilter.LengthFilter(ChatSession.MAX_INPUT_CHARS)
         });
 
-        LinearLayout inputWrapper = new LinearLayout(context);
-        inputWrapper.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams inWrapperParams = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0f);
-        inputWrapper.setLayoutParams(inWrapperParams);
-
-        LinearLayout.LayoutParams inParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-        mMsgInput.setLayoutParams(inParams);
-        inputWrapper.addView(mMsgInput);
-
-        mTvCharCounter = new TextView(context);
-        mTvCharCounter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        mTvCharCounter.setTextColor(Color.parseColor("#707070"));
-        LinearLayout.LayoutParams counterParams = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        counterParams.gravity = Gravity.END;
-        counterParams.setMargins(0, 4, 4, 0);
-        mTvCharCounter.setLayoutParams(counterParams);
-        inputWrapper.addView(mTvCharCounter);
         updateCharCounter();
-
-        // Round action button container (48dp circle)
-        int buttonSizePx = dpToPx(context, 48);
-        mBtnActionButton = new FrameLayout(context);
-        LinearLayout.LayoutParams btnParams = new LinearLayout.LayoutParams(buttonSizePx, buttonSizePx);
-        btnParams.setMargins(12, 0, 0, 0);
-        mBtnActionButton.setLayoutParams(btnParams);
-        mBtnActionButton.setBackgroundResource(R.drawable.round_send_button_bg);
-
-        mTvActionIcon = new TextView(context);
-        mTvActionIcon.setText("➔");
-        mTvActionIcon.setTextColor(Color.parseColor("#121212"));
-        mTvActionIcon.setTextSize(20);
-        mTvActionIcon.setTypeface(null, Typeface.BOLD);
-
-        FrameLayout.LayoutParams iconParams = new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        iconParams.gravity = Gravity.CENTER;
-        mTvActionIcon.setLayoutParams(iconParams);
-        mBtnActionButton.addView(mTvActionIcon);
 
         mBtnActionButton.setOnClickListener(v -> onActionButtonClicked(context));
 
@@ -325,7 +262,7 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
                             SkillSpan[] existingSpans = s.getSpans(spanStart, spanEnd, SkillSpan.class);
                             if (existingSpans.length == 0) {
                                 SkillSpan skillSpan = new SkillSpan(skill.getName());
-                                ForegroundColorSpan colorSpan = new ForegroundColorSpan(Color.parseColor("#388BFD"));
+                                ForegroundColorSpan colorSpan = new ForegroundColorSpan(Color.parseColor("#34E5C0"));
                                 StyleSpan boldSpan = new StyleSpan(Typeface.BOLD);
                                 UnderlineSpan underlineSpan = new UnderlineSpan();
 
@@ -341,97 +278,38 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
             }
         });
 
-        inputRow.addView(inputWrapper);
-        inputRow.addView(mBtnActionButton);
-
-                // Scope Topbar Header
-        if (mChatSession != null && mChatSession.getWorkspacePath() != null && !mChatSession.getWorkspacePath().isEmpty()) {
-            java.io.File wsDir = new java.io.File(mChatSession.getWorkspacePath());
-            boolean isRepo = com.vibestudio.app.git.GitManager.getInstance().isGitRoot(wsDir) || com.vibestudio.app.git.GitManager.getInstance().isGitRepository(wsDir);
-            int iconResId = isRepo ? R.drawable.ic_git_repo : R.drawable.ic_folder;
-            String scopeName = wsDir.getName();
-
-            LinearLayout topBar = new LinearLayout(context);
-            topBar.setOrientation(LinearLayout.HORIZONTAL);
-            topBar.setGravity(Gravity.CENTER_VERTICAL);
-            topBar.setBackgroundColor(Color.parseColor("#1A1D24"));
-            topBar.setPadding(24, 16, 24, 16);
-
-            TextView labelText = new TextView(context);
-            labelText.setText("Scope: ");
-            labelText.setTextColor(Color.parseColor("#9095A0"));
-            labelText.setTextSize(13);
-            labelText.setTypeface(null, Typeface.BOLD);
-            topBar.addView(labelText);
-
-            ImageView iconView = new ImageView(context);
-            iconView.setImageResource(iconResId);
-            int iconSize = dpToPx(context, 18);
-            LinearLayout.LayoutParams topbarIconParams = new LinearLayout.LayoutParams(iconSize, iconSize);
-            iconParams.setMargins(4, 0, 8, 0);
-            iconView.setLayoutParams(topbarIconParams);
-            topBar.addView(iconView);
-
-            TextView nameText = new TextView(context);
-            nameText.setText(scopeName);
-            nameText.setTextColor(Color.WHITE);
-            nameText.setTextSize(13);
-            nameText.setTypeface(null, Typeface.BOLD);
-            topBar.addView(nameText);
-
-            LinearLayout.LayoutParams topBarParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-            topBar.setLayoutParams(topBarParams);
-            layout.addView(topBar);
-        }
-
-        // Skill Autocomplete Container (Drop-Up Popup View)
-        mSkillAutocompleteContainer = new LinearLayout(context);
-        mSkillAutocompleteContainer.setOrientation(LinearLayout.VERTICAL);
-        mSkillAutocompleteContainer.setVisibility(View.GONE);
-
-        android.graphics.drawable.GradientDrawable popupBg = new android.graphics.drawable.GradientDrawable();
-        popupBg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-        popupBg.setCornerRadii(new float[]{
-                dpToPx(context, 8), dpToPx(context, 8),
-                dpToPx(context, 8), dpToPx(context, 8),
-                0, 0, 0, 0
-        });
-        popupBg.setColor(Color.parseColor("#252526"));
-        popupBg.setStroke(dpToPx(context, 1), Color.parseColor("#3A3E4B"));
-        mSkillAutocompleteContainer.setBackground(popupBg);
-        mSkillAutocompleteContainer.setPadding(0, 4, 0, 4);
-
-        mSkillAutocompleteScroll = new ScrollView(context);
-        LinearLayout.LayoutParams popupScrollParams = new LinearLayout.LayoutParams(MATCH_PARENT, dpToPx(context, 160));
-        mSkillAutocompleteScroll.setLayoutParams(popupScrollParams);
-
-        mSkillAutocompleteList = new LinearLayout(context);
-        mSkillAutocompleteList.setOrientation(LinearLayout.VERTICAL);
-        mSkillAutocompleteScroll.addView(mSkillAutocompleteList);
-        mSkillAutocompleteContainer.addView(mSkillAutocompleteScroll);
-
-        layout.addView(mChatScroll);
-        layout.addView(mSkillAutocompleteContainer);
-        // Changeset Bar
-        mChangesetBar = new LinearLayout(context);
-        mChangesetBar.setOrientation(LinearLayout.HORIZONTAL);
-        mChangesetBar.setGravity(Gravity.CENTER_VERTICAL);
-        mChangesetBar.setBackgroundColor(Color.parseColor("#1F2430"));
-        mChangesetBar.setPadding(20, 12, 20, 12);
-        mChangesetBar.setVisibility(View.GONE);
-
-        layout.addView(mProgressBar);
-        layout.addView(mChangesetBar);
-        layout.addView(mAttachmentsPreviewScroll);
-        layout.addView(inputRow);
-
         if (mChatSession != null) {
             mChatSession.addListener(this);
             renderChatHistory(context);
             updateChangesetBar(context);
         }
 
-        return layout;
+        return root;
+    }
+
+    private void updateHeaderScope() {
+        if (mHeaderSubtitle == null || mScopeIcon == null) return;
+        if (mChatSession != null && mChatSession.getWorkspacePath() != null && !mChatSession.getWorkspacePath().isEmpty()) {
+            File wsDir = new File(mChatSession.getWorkspacePath());
+            boolean isRepo = com.vibestudio.app.git.GitManager.getInstance().isGitRoot(wsDir)
+                    || com.vibestudio.app.git.GitManager.getInstance().isGitRepository(wsDir);
+            mScopeIcon.setImageResource(isRepo ? R.drawable.ic_git_repo : R.drawable.ic_folder);
+            mScopeIcon.setVisibility(View.VISIBLE);
+            mHeaderSubtitle.setText(wsDir.getName());
+        } else {
+            mScopeIcon.setVisibility(View.GONE);
+            mHeaderSubtitle.setText(R.string.app_name);
+        }
+    }
+
+    private void updateSessionBadge() {
+        if (mSessionBadge == null) return;
+        TabItem tab = TabManager.getInstance().findTabByFragment(this);
+        if (tab != null && tab.getTitle() != null && !tab.getTitle().trim().isEmpty()) {
+            mSessionBadge.setText(tab.getTitle().trim().toUpperCase(Locale.US));
+        } else {
+            mSessionBadge.setText(R.string.chat_default_badge);
+        }
     }
 
     
@@ -499,16 +377,16 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
 
             TextView tvCmd = new TextView(context);
             tvCmd.setText(skill.getSlashCommand());
-            tvCmd.setTextColor(Color.parseColor("#80D0FF"));
-            tvCmd.setTextSize(14);
-            tvCmd.setTypeface(null, Typeface.BOLD);
+            tvCmd.setTextColor(Color.parseColor("#34E5C0"));
+            tvCmd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            tvCmd.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
             tvCmd.setPadding(0, 0, dpToPx(context, 12), 0);
             itemRow.addView(tvCmd);
 
             TextView tvDesc = new TextView(context);
             tvDesc.setText(skill.getDescription());
-            tvDesc.setTextColor(Color.parseColor("#A0A5B5"));
-            tvDesc.setTextSize(12);
+            tvDesc.setTextColor(Color.parseColor("#8E95A6"));
+            tvDesc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
             tvDesc.setSingleLine(true);
             tvDesc.setEllipsize(android.text.TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams descParams = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0f);
@@ -526,7 +404,7 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
                     text.replace(lastSlashIdx, selectionEnd, replacement);
 
                     SkillSpan skillSpan = new SkillSpan(skill.getName());
-                    ForegroundColorSpan colorSpan = new ForegroundColorSpan(Color.parseColor("#388BFD"));
+                    ForegroundColorSpan colorSpan = new ForegroundColorSpan(Color.parseColor("#34E5C0"));
                     StyleSpan boldSpan = new StyleSpan(Typeface.BOLD);
                     UnderlineSpan underlineSpan = new UnderlineSpan();
 
@@ -568,24 +446,40 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
         mChangesetBar.setOrientation(LinearLayout.VERTICAL);
         mChangesetBar.setVisibility(View.VISIBLE);
 
-        // Header Row (Summary + Toggle Icon + Keep All + Undo All)
+        Typeface poppinsSemiBold = ResourcesCompat.getFont(context, R.font.poppins_semibold);
+
+        // Header Row (Chevron + Bolt + Agent Changes (N) + Keep + Undo)
         LinearLayout headerRow = new LinearLayout(context);
         headerRow.setOrientation(LinearLayout.HORIZONTAL);
         headerRow.setGravity(Gravity.CENTER_VERTICAL);
-        headerRow.setPadding(0, 0, 0, mIsChangesetExpanded ? 8 : 0);
+        headerRow.setPadding(0, 0, 0, mIsChangesetExpanded ? dpToPx(context, 8) : 0);
 
-        TextView tvToggle = new TextView(context);
-        tvToggle.setText(mIsChangesetExpanded ? "▼ " : "▶ ");
-        tvToggle.setTextColor(Color.parseColor("#80D0FF"));
-        tvToggle.setTextSize(12);
-        tvToggle.setPadding(0, 0, 8, 0);
-        headerRow.addView(tvToggle);
+        ImageView ivToggle = new ImageView(context);
+        ivToggle.setImageResource(mIsChangesetExpanded ? R.drawable.ic_chevron_up : R.drawable.ic_chevron_down);
+        int chevronSize = dpToPx(context, 14);
+        LinearLayout.LayoutParams chevronParams = new LinearLayout.LayoutParams(chevronSize, chevronSize);
+        chevronParams.setMargins(0, 0, dpToPx(context, 6), 0);
+        ivToggle.setLayoutParams(chevronParams);
+        headerRow.addView(ivToggle);
+
+        ImageView ivBolt = new ImageView(context);
+        ivBolt.setImageResource(R.drawable.ic_bolt);
+        int boltSize = dpToPx(context, 15);
+        LinearLayout.LayoutParams boltParams = new LinearLayout.LayoutParams(boltSize, boltSize);
+        boltParams.setMargins(0, 0, dpToPx(context, 6), 0);
+        ivBolt.setLayoutParams(boltParams);
+        headerRow.addView(ivBolt);
 
         TextView infoText = new TextView(context);
-        infoText.setText("⚡ Agent Changes (" + changes.size() + ")");
-        infoText.setTextColor(Color.parseColor("#FFD166"));
-        infoText.setTextSize(13);
-        infoText.setTypeface(null, Typeface.BOLD);
+        infoText.setText(getString(R.string.chat_agent_changes_title, changes.size()));
+        infoText.setTextColor(Color.parseColor("#F2F4F8"));
+        infoText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        if (poppinsSemiBold != null) {
+            infoText.setTypeface(poppinsSemiBold);
+        } else {
+            infoText.setTypeface(null, Typeface.BOLD);
+        }
+        infoText.setIncludeFontPadding(false);
         LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0f);
         infoText.setLayoutParams(infoParams);
         headerRow.addView(infoText);
@@ -596,23 +490,23 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
         });
 
         TextView btnKeepAll = new TextView(context);
-        btnKeepAll.setText("Keep");
-        btnKeepAll.setTextColor(Color.WHITE);
-        btnKeepAll.setTextSize(11);
-        btnKeepAll.setTypeface(null, Typeface.BOLD);
+        btnKeepAll.setText(R.string.chat_btn_keep);
+        btnKeepAll.setTextColor(Color.parseColor("#0B0C0F"));
+        btnKeepAll.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        if (poppinsSemiBold != null) {
+            btnKeepAll.setTypeface(poppinsSemiBold);
+        } else {
+            btnKeepAll.setTypeface(null, Typeface.BOLD);
+        }
+        btnKeepAll.setIncludeFontPadding(false);
         btnKeepAll.setGravity(Gravity.CENTER);
-        btnKeepAll.setPadding(dpToPx(context, 10), 0, dpToPx(context, 10), 0);
+        btnKeepAll.setPadding(dpToPx(context, 12), 0, dpToPx(context, 12), 0);
         btnKeepAll.setClickable(true);
         btnKeepAll.setFocusable(true);
-        
-        android.graphics.drawable.GradientDrawable keepBg = new android.graphics.drawable.GradientDrawable();
-        keepBg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-        keepBg.setCornerRadius(dpToPx(context, 4));
-        keepBg.setColor(Color.parseColor("#0E639C"));
-        btnKeepAll.setBackground(keepBg);
+        btnKeepAll.setBackgroundResource(R.drawable.bg_chat_keep_btn);
 
-        LinearLayout.LayoutParams keepParams = new LinearLayout.LayoutParams(WRAP_CONTENT, dpToPx(context, 26));
-        keepParams.setMargins(6, 0, 6, 0);
+        LinearLayout.LayoutParams keepParams = new LinearLayout.LayoutParams(WRAP_CONTENT, dpToPx(context, 28));
+        keepParams.setMargins(dpToPx(context, 6), 0, dpToPx(context, 6), 0);
         btnKeepAll.setLayoutParams(keepParams);
         btnKeepAll.setOnClickListener(v -> {
             tracker.clear();
@@ -622,22 +516,22 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
         headerRow.addView(btnKeepAll);
 
         TextView btnUndoAll = new TextView(context);
-        btnUndoAll.setText("Undo");
-        btnUndoAll.setTextColor(Color.WHITE);
-        btnUndoAll.setTextSize(11);
-        btnUndoAll.setTypeface(null, Typeface.BOLD);
+        btnUndoAll.setText(R.string.chat_btn_undo);
+        btnUndoAll.setTextColor(Color.parseColor("#D8DCE6"));
+        btnUndoAll.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        if (poppinsSemiBold != null) {
+            btnUndoAll.setTypeface(poppinsSemiBold);
+        } else {
+            btnUndoAll.setTypeface(null, Typeface.BOLD);
+        }
+        btnUndoAll.setIncludeFontPadding(false);
         btnUndoAll.setGravity(Gravity.CENTER);
-        btnUndoAll.setPadding(dpToPx(context, 10), 0, dpToPx(context, 10), 0);
+        btnUndoAll.setPadding(dpToPx(context, 12), 0, dpToPx(context, 12), 0);
         btnUndoAll.setClickable(true);
         btnUndoAll.setFocusable(true);
+        btnUndoAll.setBackgroundResource(R.drawable.bg_chat_undo_btn);
 
-        android.graphics.drawable.GradientDrawable undoBg = new android.graphics.drawable.GradientDrawable();
-        undoBg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-        undoBg.setCornerRadius(dpToPx(context, 4));
-        undoBg.setColor(Color.parseColor("#3A3E4B"));
-        btnUndoAll.setBackground(undoBg);
-
-        LinearLayout.LayoutParams undoParams = new LinearLayout.LayoutParams(WRAP_CONTENT, dpToPx(context, 26));
+        LinearLayout.LayoutParams undoParams = new LinearLayout.LayoutParams(WRAP_CONTENT, dpToPx(context, 28));
         btnUndoAll.setLayoutParams(undoParams);
         btnUndoAll.setOnClickListener(v -> {
             boolean ok = tracker.rollbackAll();
@@ -655,7 +549,6 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
             LinearLayout.LayoutParams listScrollParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
             if (changes.size() > 3) listScrollParams.height = maxListHeight;
             fileListScroll.setLayoutParams(listScrollParams);
-            
 
             LinearLayout fileContainer = new LinearLayout(context);
             fileContainer.setOrientation(LinearLayout.VERTICAL);
@@ -669,32 +562,35 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
                 LinearLayout fileRow = new LinearLayout(context);
                 fileRow.setOrientation(LinearLayout.HORIZONTAL);
                 fileRow.setGravity(Gravity.CENTER_VERTICAL);
-                fileRow.setPadding(8, 8, 8, 8);
-                fileRow.setBackgroundColor(Color.parseColor("#171A21"));
+                fileRow.setPadding(dpToPx(context, 10), dpToPx(context, 8), dpToPx(context, 6), dpToPx(context, 8));
+                fileRow.setBackgroundResource(R.drawable.bg_vibe_code_strip);
                 LinearLayout.LayoutParams fileRowParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-                fileRowParams.setMargins(0, 4, 0, 4);
+                fileRowParams.setMargins(0, dpToPx(context, 3), 0, dpToPx(context, 3));
                 fileRow.setLayoutParams(fileRowParams);
 
                 TextView tvBadge = new TextView(context);
                 String badgeText = "[M]";
-                int badgeColor = Color.parseColor("#E5C07B");
+                int badgeColor = Color.parseColor("#F5C451");
                 if (record.getChangeType() == WorkspaceChangesetTracker.ChangeType.CREATED) {
                     badgeText = "[A]";
-                    badgeColor = Color.parseColor("#98C379");
+                    badgeColor = Color.parseColor("#34E5C0");
                 } else if (record.getChangeType() == WorkspaceChangesetTracker.ChangeType.DELETED) {
                     badgeText = "[D]";
-                    badgeColor = Color.parseColor("#E06C75");
+                    badgeColor = Color.parseColor("#F87171");
                 }
                 tvBadge.setText(badgeText + " ");
                 tvBadge.setTextColor(badgeColor);
-                tvBadge.setTextSize(12);
-                tvBadge.setTypeface(null, Typeface.BOLD);
+                tvBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+                tvBadge.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
                 fileRow.addView(tvBadge);
 
                 TextView tvFileName = new TextView(context);
                 tvFileName.setText(relativeName);
-                tvFileName.setTextColor(Color.parseColor("#61AFEF"));
-                tvFileName.setTextSize(12);
+                tvFileName.setTextColor(Color.parseColor("#7DA8FF"));
+                tvFileName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+                tvFileName.setTypeface(Typeface.MONOSPACE);
+                tvFileName.setSingleLine(true);
+                tvFileName.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
                 LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0f);
                 tvFileName.setLayoutParams(nameParams);
                 fileRow.addView(tvFileName);
@@ -704,21 +600,20 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
                 int deletions = stats[1];
 
                 TextView tvStats = new TextView(context);
-                tvStats.setTextSize(11);
-                tvStats.setPadding(dpToPx(context, 6), 0, dpToPx(context, 6), 0);
+                tvStats.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                tvStats.setTypeface(Typeface.MONOSPACE);
+                tvStats.setPadding(dpToPx(context, 8), 0, dpToPx(context, 6), 0);
 
                 SpannableStringBuilder statsBuilder = new SpannableStringBuilder();
                 int addStart = statsBuilder.length();
                 statsBuilder.append("+").append(String.valueOf(additions));
-                statsBuilder.setSpan(new ForegroundColorSpan(Color.parseColor("#4EC9B0")), addStart, statsBuilder.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                statsBuilder.setSpan(new ForegroundColorSpan(Color.parseColor("#34E5C0")), addStart, statsBuilder.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
 
-                int sepStart = statsBuilder.length();
-                statsBuilder.append(" / ");
-                statsBuilder.setSpan(new ForegroundColorSpan(Color.parseColor("#7A828E")), sepStart, statsBuilder.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                statsBuilder.append(" ");
 
                 int delStart = statsBuilder.length();
                 statsBuilder.append("-").append(String.valueOf(deletions));
-                statsBuilder.setSpan(new ForegroundColorSpan(Color.parseColor("#E06C75")), delStart, statsBuilder.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                statsBuilder.setSpan(new ForegroundColorSpan(Color.parseColor("#F87171")), delStart, statsBuilder.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
 
                 tvStats.setText(statsBuilder);
                 fileRow.addView(tvStats);
@@ -734,12 +629,14 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
                     }
                 });
 
-                Button btnSingleUndo = new Button(context);
+                TextView btnSingleUndo = new TextView(context);
                 btnSingleUndo.setText("↩");
-                btnSingleUndo.setTextColor(Color.parseColor("#E06C75"));
-                btnSingleUndo.setTextSize(12);
-                btnSingleUndo.setBackgroundColor(Color.TRANSPARENT);
-                LinearLayout.LayoutParams singleUndoParams = new LinearLayout.LayoutParams(dpToPx(context, 28), dpToPx(context, 28));
+                btnSingleUndo.setTextColor(Color.parseColor("#8E95A6"));
+                btnSingleUndo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                btnSingleUndo.setGravity(Gravity.CENTER);
+                btnSingleUndo.setClickable(true);
+                btnSingleUndo.setFocusable(true);
+                LinearLayout.LayoutParams singleUndoParams = new LinearLayout.LayoutParams(dpToPx(context, 28), dpToPx(context, 24));
                 btnSingleUndo.setLayoutParams(singleUndoParams);
                 btnSingleUndo.setOnClickListener(v -> {
                     boolean ok = tracker.rollbackSingle(record);
@@ -991,26 +888,28 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
             LinearLayout chip = new LinearLayout(context);
             chip.setOrientation(LinearLayout.HORIZONTAL);
             chip.setGravity(Gravity.CENTER_VERTICAL);
-            chip.setBackgroundColor(Color.parseColor("#2C2C35"));
-            chip.setPadding(16, 10, 16, 10);
+            chip.setBackgroundResource(R.drawable.bg_chat_chip);
+            chip.setPadding(dpToPx(context, 10), dpToPx(context, 6), dpToPx(context, 10), dpToPx(context, 6));
             LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-            chipParams.setMargins(0, 0, 12, 0);
+            chipParams.setMargins(0, 0, dpToPx(context, 8), 0);
             chip.setLayoutParams(chipParams);
 
             if (attachment.getThumbnail() != null) {
                 ImageView thumbView = new ImageView(context);
                 thumbView.setImageBitmap(attachment.getThumbnail());
                 thumbView.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                int thumbSize = dpToPx(context, 24);
+                int thumbSize = dpToPx(context, 22);
                 LinearLayout.LayoutParams thumbParams = new LinearLayout.LayoutParams(thumbSize, thumbSize);
-                thumbParams.setMargins(0, 0, 12, 0);
+                thumbParams.setMargins(0, 0, dpToPx(context, 8), 0);
                 thumbView.setLayoutParams(thumbParams);
                 chip.addView(thumbView);
             } else {
-                TextView iconView = new TextView(context);
-                iconView.setText("📎");
-                iconView.setTextSize(14);
-                iconView.setPadding(0, 0, 12, 0);
+                ImageView iconView = new ImageView(context);
+                iconView.setImageResource(R.drawable.ic_tool_file);
+                int iconSize = dpToPx(context, 14);
+                LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(iconSize, iconSize);
+                iconParams.setMargins(0, 0, dpToPx(context, 6), 0);
+                iconView.setLayoutParams(iconParams);
                 chip.addView(iconView);
             }
 
@@ -1020,16 +919,16 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
                 name = name.substring(0, 15) + "...";
             }
             tvName.setText(name);
-            tvName.setTextColor(Color.parseColor("#EEEEEE"));
-            tvName.setTextSize(13);
+            tvName.setTextColor(Color.parseColor("#E6EAF2"));
+            tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
             chip.addView(tvName);
 
             TextView btnRemove = new TextView(context);
             btnRemove.setText(" ✕");
-            btnRemove.setTextColor(Color.parseColor("#FF6B6B"));
-            btnRemove.setTextSize(14);
+            btnRemove.setTextColor(Color.parseColor("#F87171"));
+            btnRemove.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
             btnRemove.setTypeface(null, Typeface.BOLD);
-            btnRemove.setPadding(12, 0, 0, 0);
+            btnRemove.setPadding(dpToPx(context, 6), 0, 0, 0);
             btnRemove.setOnClickListener(v -> removePendingAttachment(context, attachment));
             chip.addView(btnRemove);
 
@@ -1074,38 +973,35 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
     private void updateCharCounter() {
         if (mTvCharCounter == null || mMsgInput == null) return;
         int currentLength = mMsgInput.getText() != null ? mMsgInput.getText().length() : 0;
-        mTvCharCounter.setText(currentLength + "/" + ChatSession.MAX_INPUT_CHARS + " characters");
+        mTvCharCounter.setText(getString(R.string.chat_char_counter, currentLength, ChatSession.MAX_INPUT_CHARS));
         if (currentLength >= ChatSession.MAX_INPUT_CHARS) {
-            mTvCharCounter.setTextColor(Color.parseColor("#FF5252"));
+            mTvCharCounter.setTextColor(Color.parseColor("#F87171"));
         } else if (currentLength >= (int)(ChatSession.MAX_INPUT_CHARS * 0.9)) {
-            mTvCharCounter.setTextColor(Color.parseColor("#FF9800"));
+            mTvCharCounter.setTextColor(Color.parseColor("#F5C451"));
         } else {
-            mTvCharCounter.setTextColor(Color.parseColor("#707070"));
+            mTvCharCounter.setTextColor(Color.parseColor("#585F70"));
         }
     }
 
     private void updateActionButtonState() {
-        if (mBtnActionButton == null || mTvActionIcon == null) return;
+        if (mBtnActionButton == null || mIvActionIcon == null) return;
 
         boolean isLoading = mChatSession != null && mChatSession.isLoading();
         String text = mMsgInput.getText() != null ? mMsgInput.getText().toString() : "";
 
         if (isLoading && text.trim().isEmpty() && mPendingAttachments.isEmpty()) {
-            // Show delicate STOP button state (subtle dark grey circle with red stop square)
-            mBtnActionButton.setBackgroundResource(R.drawable.round_stop_button_bg);
-            mTvActionIcon.setText("■");
-            mTvActionIcon.setTextColor(Color.parseColor("#FF6B6B"));
+            mBtnActionButton.setBackgroundResource(R.drawable.bg_chat_stop_btn);
+            mIvActionIcon.setImageResource(R.drawable.ic_stop_square);
         } else {
-            // Show SEND button state
-            mBtnActionButton.setBackgroundResource(R.drawable.round_send_button_bg);
-            mTvActionIcon.setText("➔");
-            mTvActionIcon.setTextColor(Color.parseColor("#121212"));
+            mBtnActionButton.setBackgroundResource(R.drawable.bg_chat_send_btn);
+            mIvActionIcon.setImageResource(R.drawable.ic_send_up);
         }
     }
 
     @Override
     public void onResume() {
         super.onResume();
+        updateSessionBadge();
         Context context = getContext();
         if (context != null) {
             updateChangesetBar(context);
@@ -1180,20 +1076,47 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
 
         // Centralized SOLID check and view creation via ToolMessageFactory
         if (ToolMessageFactory.isToolMessage(msg)) {
-            int childCount = mChatContainer.getChildCount();
-            if (childCount > 0) {
-                View lastChild = mChatContainer.getChildAt(childCount - 1);
-                if (lastChild instanceof BaseToolMessageView) {
-                    BaseToolMessageView lastToolView = (BaseToolMessageView) lastChild;
-                    BaseToolMessageView newToolView = ToolMessageFactory.createToolMessageView(context, msg);
-                    if (newToolView.getClass().isInstance(lastToolView)) {
+            BaseToolMessageView newToolView = ToolMessageFactory.createToolMessageView(context, msg);
+            if (newToolView instanceof CustomStatusToolMessage) {
+                int childCount = mChatContainer.getChildCount();
+                if (childCount > 0 && mChatContainer.getChildAt(childCount - 1) instanceof CustomStatusToolMessage) {
+                    ((CustomStatusToolMessage) mChatContainer.getChildAt(childCount - 1)).appendToolMessage(msg);
+                    return;
+                }
+                if (newToolView.getVisibility() != View.GONE) {
+                    mChatContainer.addView(newToolView);
+                }
+                return;
+            }
+
+            if (msg.getType() == ChatMessage.MessageType.TOOL_RESULT) {
+                int childCount = mChatContainer.getChildCount();
+                if (childCount > 0 && mChatContainer.getChildAt(childCount - 1) instanceof ToolActivityGroupView) {
+                    ToolActivityGroupView group = (ToolActivityGroupView) mChatContainer.getChildAt(childCount - 1);
+                    BaseToolMessageView lastToolView = group.getLastToolView();
+                    if (lastToolView != null && newToolView.getClass().isInstance(lastToolView)) {
                         lastToolView.appendToolMessage(msg);
                         return;
                     }
                 }
+                if (newToolView.getVisibility() == View.GONE) {
+                    return;
+                }
             }
-            BaseToolMessageView toolView = ToolMessageFactory.createToolMessageView(context, msg);
-            mChatContainer.addView(toolView);
+
+            if (newToolView.getVisibility() == View.GONE) {
+                return;
+            }
+
+            ToolActivityGroupView group;
+            int childCount = mChatContainer.getChildCount();
+            if (childCount > 0 && mChatContainer.getChildAt(childCount - 1) instanceof ToolActivityGroupView) {
+                group = (ToolActivityGroupView) mChatContainer.getChildAt(childCount - 1);
+            } else {
+                group = new ToolActivityGroupView(context);
+                mChatContainer.addView(group);
+            }
+            group.addToolView(newToolView);
             return;
         }
 
@@ -1205,27 +1128,28 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
             card.setBackgroundResource(R.drawable.bg_error_card);
 
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-            params.setMargins(0, 0, 0, 16);
+            params.setMargins(0, dpToPx(context, 4), 0, dpToPx(context, 12));
             card.setLayoutParams(params);
 
             LinearLayout textContainer = new LinearLayout(context);
             textContainer.setOrientation(LinearLayout.VERTICAL);
-            textContainer.setPadding(18, 14, 18, 14);
+            textContainer.setPadding(dpToPx(context, 14), dpToPx(context, 12), dpToPx(context, 10), dpToPx(context, 12));
             LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0f);
             textContainer.setLayoutParams(textParams);
 
             TextView tvSender = new TextView(context);
             tvSender.setText(msg.getSender());
             tvSender.setTextColor(Color.parseColor("#CF6679"));
-            tvSender.setTextSize(12);
+            tvSender.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
             tvSender.setTypeface(null, Typeface.BOLD);
             tvSender.setTextIsSelectable(true);
 
             TextView tvText = new TextView(context);
             tvText.setText(msg.getText());
             tvText.setTextColor(Color.parseColor("#FFB4AB"));
-            tvText.setTextSize(14);
-            tvText.setPadding(0, 4, 0, 0);
+            tvText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            tvText.setPadding(0, dpToPx(context, 4), 0, 0);
+            tvText.setLineSpacing(dpToPx(context, 2), 1.0f);
             tvText.setTextIsSelectable(true);
 
             textContainer.addView(tvSender);
@@ -1235,14 +1159,14 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
             FrameLayout refreshContainer = new FrameLayout(context);
             LinearLayout.LayoutParams refreshParams = new LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT);
             refreshContainer.setLayoutParams(refreshParams);
-            refreshContainer.setPadding(24, 0, 24, 0);
+            refreshContainer.setPadding(dpToPx(context, 14), 0, dpToPx(context, 14), 0);
             refreshContainer.setFocusable(true);
             refreshContainer.setClickable(true);
 
             ImageView iconRefresh = new ImageView(context);
             iconRefresh.setImageResource(R.drawable.ic_refresh);
-            iconRefresh.setAlpha(0.5f);
-            int iconSizePx = (int) (20 * context.getResources().getDisplayMetrics().density);
+            iconRefresh.setAlpha(0.6f);
+            int iconSizePx = dpToPx(context, 20);
             FrameLayout.LayoutParams iconParams = new FrameLayout.LayoutParams(iconSizePx, iconSizePx);
             iconParams.gravity = Gravity.CENTER;
             iconRefresh.setLayoutParams(iconParams);
@@ -1261,44 +1185,59 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
             return;
         }
 
-        // Standard User / Assistant Message Card
+        // Standard User / Assistant Message
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(18, 14, 18, 14);
 
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-        params.setMargins(0, 0, 0, 16);
-
-        if (msg.isUser()) {
-            params.gravity = Gravity.RIGHT;
-            card.setBackgroundColor(Color.parseColor("#3700B3"));
-        } else {
-            params.gravity = Gravity.LEFT;
-            card.setBackgroundColor(Color.parseColor("#25252A"));
-        }
-        card.setLayoutParams(params);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
+        Typeface poppinsSemiBold = ResourcesCompat.getFont(context, R.font.poppins_semibold);
 
         TextView tvSender = new TextView(context);
-        tvSender.setText(msg.getSender());
-        if (msg.isUser()) {
-            tvSender.setTextColor(Color.parseColor("#03DAC6"));
-        } else {
-            tvSender.setTextColor(Color.parseColor("#BB86FC"));
-        }
-        tvSender.setTextSize(12);
-        tvSender.setTypeface(null, Typeface.BOLD);
-        tvSender.setTextIsSelectable(true);
-
         TextView tvText = new TextView(context);
-        tvText.setTextColor(Color.parseColor("#FFFFFF"));
-        tvText.setTextSize(14);
-        tvText.setPadding(0, 4, 0, 0);
+
         if (msg.isUser()) {
+            params.setMargins(0, dpToPx(context, 4), 0, dpToPx(context, 12));
+            card.setBackgroundResource(R.drawable.bg_chat_user_card);
+            card.setPadding(dpToPx(context, 14), dpToPx(context, 11), dpToPx(context, 14), dpToPx(context, 12));
+
+            String sender = msg.getSender();
+            tvSender.setText(sender == null || sender.isEmpty() || "user".equalsIgnoreCase(sender)
+                    ? getString(R.string.chat_user_eyebrow)
+                    : sender.toUpperCase(Locale.US));
+            tvSender.setTextColor(Color.parseColor("#9B85E8"));
+            tvSender.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            tvSender.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            tvSender.setLetterSpacing(0.10f);
+
+            tvText.setTextColor(Color.parseColor("#ECEFF5"));
+            tvText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            tvText.setPadding(0, dpToPx(context, 5), 0, 0);
+            tvText.setLineSpacing(dpToPx(context, 3), 1.0f);
             tvText.setText(msg.getText());
         } else {
-            tvText.setLinkTextColor(Color.parseColor("#80D0FF"));
+            params.setMargins(0, dpToPx(context, 4), 0, dpToPx(context, 14));
+            card.setBackgroundColor(Color.TRANSPARENT);
+            card.setPadding(dpToPx(context, 2), dpToPx(context, 2), dpToPx(context, 2), dpToPx(context, 2));
+
+            tvSender.setText(msg.getSender());
+            tvSender.setTextColor(Color.parseColor("#A88CFF"));
+            tvSender.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            if (poppinsSemiBold != null) {
+                tvSender.setTypeface(poppinsSemiBold);
+            } else {
+                tvSender.setTypeface(null, Typeface.BOLD);
+            }
+
+            tvText.setTextColor(Color.parseColor("#E6EAF2"));
+            tvText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            tvText.setPadding(0, dpToPx(context, 4), 0, 0);
+            tvText.setLineSpacing(dpToPx(context, 3), 1.0f);
+            tvText.setLinkTextColor(Color.parseColor("#34E5C0"));
             getMarkwon(context).setMarkdown(tvText, msg.getText());
         }
+
+        card.setLayoutParams(params);
+        tvSender.setTextIsSelectable(true);
         tvText.setTextIsSelectable(true);
 
         card.addView(tvSender);
@@ -1306,7 +1245,7 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
 
         if (msg.hasAttachments()) {
             HorizontalScrollView attachmentsScroll = new HorizontalScrollView(context);
-            attachmentsScroll.setPadding(0, 8, 0, 0);
+            attachmentsScroll.setPadding(0, dpToPx(context, 8), 0, 0);
             LinearLayout attachmentsLayout = new LinearLayout(context);
             attachmentsLayout.setOrientation(LinearLayout.HORIZONTAL);
             attachmentsScroll.addView(attachmentsLayout);
@@ -1315,10 +1254,10 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
                 LinearLayout attChip = new LinearLayout(context);
                 attChip.setOrientation(LinearLayout.HORIZONTAL);
                 attChip.setGravity(Gravity.CENTER_VERTICAL);
-                attChip.setBackgroundColor(Color.parseColor("#1E1E24"));
-                attChip.setPadding(12, 8, 12, 8);
+                attChip.setBackgroundResource(R.drawable.bg_chat_chip);
+                attChip.setPadding(dpToPx(context, 10), dpToPx(context, 6), dpToPx(context, 10), dpToPx(context, 6));
                 LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-                chipParams.setMargins(0, 0, 8, 0);
+                chipParams.setMargins(0, 0, dpToPx(context, 8), 0);
                 attChip.setLayoutParams(chipParams);
 
                 if (att.getThumbnail() != null) {
@@ -1327,14 +1266,16 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
                     thumbView.setScaleType(ImageView.ScaleType.CENTER_CROP);
                     int thumbSize = dpToPx(context, 20);
                     LinearLayout.LayoutParams thumbParams = new LinearLayout.LayoutParams(thumbSize, thumbSize);
-                    thumbParams.setMargins(0, 0, 8, 0);
+                    thumbParams.setMargins(0, 0, dpToPx(context, 8), 0);
                     thumbView.setLayoutParams(thumbParams);
                     attChip.addView(thumbView);
                 } else {
-                    TextView iconView = new TextView(context);
-                    iconView.setText("📎");
-                    iconView.setTextSize(12);
-                    iconView.setPadding(0, 0, 8, 0);
+                    ImageView iconView = new ImageView(context);
+                    iconView.setImageResource(R.drawable.ic_tool_file);
+                    int iconSize = dpToPx(context, 14);
+                    LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(iconSize, iconSize);
+                    iconParams.setMargins(0, 0, dpToPx(context, 6), 0);
+                    iconView.setLayoutParams(iconParams);
                     attChip.addView(iconView);
                 }
 
@@ -1344,8 +1285,8 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
                     name = name.substring(0, 13) + "...";
                 }
                 tvAttName.setText(name);
-                tvAttName.setTextColor(Color.parseColor("#CCCCCC"));
-                tvAttName.setTextSize(12);
+                tvAttName.setTextColor(Color.parseColor("#D8DCE6"));
+                tvAttName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
                 attChip.addView(tvAttName);
 
                 final ChatAttachment clickAtt = att;
@@ -1360,9 +1301,23 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
 
     private Markwon getMarkwon(Context context) {
         if (mMarkwon == null) {
-            mMarkwon = Markwon.builder(context.getApplicationContext())
+            final Context appCtx = context.getApplicationContext();
+            mMarkwon = Markwon.builder(appCtx)
+                    .usePlugin(new AbstractMarkwonPlugin() {
+                        @Override
+                        public void configureTheme(@NonNull MarkwonTheme.Builder builder) {
+                            builder.codeTextColor(Color.parseColor("#34E5C0"))
+                                    .codeBackgroundColor(Color.parseColor("#161925"))
+                                    .codeBlockTextColor(Color.parseColor("#E6EAF2"))
+                                    .codeBlockBackgroundColor(Color.parseColor("#12141E"))
+                                    .codeTypeface(Typeface.MONOSPACE)
+                                    .blockQuoteColor(Color.parseColor("#8B5CF6"))
+                                    .thematicBreakColor(Color.parseColor("#222735"))
+                                    .linkColor(Color.parseColor("#34E5C0"));
+                        }
+                    })
                     .usePlugin(StrikethroughPlugin.create())
-                    .usePlugin(TablePlugin.create(context.getApplicationContext()))
+                    .usePlugin(TablePlugin.create(appCtx))
                     .build();
         }
         return mMarkwon;

@@ -9,6 +9,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.vibestudio.app.R;
 import com.vibestudio.app.chat.model.ChatAttachment;
 import com.vibestudio.app.chat.model.ChatMessage;
 
@@ -19,15 +20,15 @@ public class ToolImageMessage extends LinearLayout {
         super(context);
         float d = context.getResources().getDisplayMetrics().density;
         setOrientation(VERTICAL);
-        setBackgroundColor(Color.parseColor("#1E1E24"));
-        setPadding((int) (12 * d), (int) (8 * d), (int) (12 * d), (int) (8 * d));
+        setBackgroundResource(R.drawable.bg_vibe_card);
+        setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (12 * d));
         LayoutParams params = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        params.setMargins(0, 0, 0, 16);
+        params.setMargins(0, (int) (4 * d), 0, (int) (12 * d));
         setLayoutParams(params);
 
         TextView title = new TextView(context);
-        title.setText("🖼 " + msg.getText());
-        title.setTextColor(Color.parseColor("#BB86FC"));
+        title.setText(msg.getText());
+        title.setTextColor(Color.parseColor("#C4A7FF"));
         title.setTextSize(12);
         title.setTypeface(null, Typeface.BOLD);
         addView(title);
