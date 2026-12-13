@@ -1,0 +1,285 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/step2_layout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:paddingStart="24dp"
+    android:paddingTop="28dp"
+    android:paddingEnd="24dp"
+    android:paddingBottom="20dp"
+    android:visibility="gone">
+
+    <include layout="@layout/view_brand_header" />
+
+    <!-- Step Eyebrow -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="34dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <View
+            android:layout_width="16dp"
+            android:layout_height="1.5dp"
+            android:layout_marginEnd="8dp"
+            android:background="#1ECFBA" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:letterSpacing="0.10"
+            android:text="@string/onboarding_step2_eyebrow"
+            android:textColor="#1ECFBA"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <!-- Hero Headline -->
+    <TextView
+        android:id="@+id/onboarding_step2_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:fontFamily="@font/poppins_semibold"
+        android:includeFontPadding="false"
+        android:letterSpacing="-0.02"
+        android:lineSpacingMultiplier="0.96"
+        android:text="@string/onboarding_step2_headline"
+        android:textColor="#F2F4F8"
+        android:textSize="36sp" />
+
+    <!-- Description -->
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:lineSpacingExtra="4dp"
+        android:text="@string/onboarding_step2_description"
+        android:textColor="#9A9FB0"
+        android:textSize="14sp" />
+
+    <!-- Status Pill Card -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:background="@drawable/bg_vibe_card"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="14dp">
+
+        <TextView
+            android:id="@+id/status_message"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="12dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="@font/poppins_semibold"
+            android:includeFontPadding="false"
+            android:maxLines="2"
+            android:text="@string/onboarding_step2_status_preparing"
+            android:textColor="#F2F4F8"
+            android:textSize="13.5sp" />
+
+        <LinearLayout
+            android:id="@+id/status_badge_container"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_status_pill_progress"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="10dp"
+            android:paddingTop="5dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="5dp">
+
+            <View
+                android:id="@+id/status_badge_dot"
+                android:layout_width="6dp"
+                android:layout_height="6dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/dot_teal" />
+
+            <TextView
+                android:id="@+id/status_badge_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.08"
+                android:text="@string/onboarding_status_in_progress"
+                android:textColor="#34E5C0"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Linux PTY Live Log Card -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="16dp"
+        android:layout_weight="1"
+        android:background="@drawable/bg_vibe_terminal_card"
+        android:orientation="vertical">
+
+        <!-- Terminal Header -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:fontFamily="monospace"
+                android:text="@string/onboarding_pty_prompt"
+                android:textColor="#A374FF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/poppins_semibold"
+                android:includeFontPadding="false"
+                android:text="@string/onboarding_pty_title"
+                android:textColor="#E6EAF2"
+                android:textSize="13sp" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/btn_copy_logs"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="monospace"
+                android:letterSpacing="0.10"
+                android:paddingStart="8dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="2dp"
+                android:paddingBottom="6dp"
+                android:text="@string/onboarding_copy_log"
+                android:textColor="#6E7485"
+                android:textSize="9.5sp" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#1E2330" />
+
+        <!-- Scrollable Log Output -->
+        <ScrollView
+            android:id="@+id/install_log_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="14dp"
+                android:paddingTop="12dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="12dp">
+
+                <TextView
+                    android:id="@+id/install_log_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:lineSpacingExtra="6dp"
+                    android:textColor="#D2D7E2"
+                    android:textIsSelectable="true"
+                    android:textSize="11.5sp" />
+
+                <View
+                    android:id="@+id/step2_cursor"
+                    android:layout_width="7dp"
+                    android:layout_height="14dp"
+                    android:layout_marginTop="6dp"
+                    android:background="#34E5C0" />
+            </LinearLayout>
+        </ScrollView>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#1E2330" />
+
+        <!-- Terminal Footer -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp">
+
+            <View
+                android:id="@+id/pty_footer_dot"
+                android:layout_width="5dp"
+                android:layout_height="5dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/dot_teal" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:letterSpacing="0.10"
+                android:text="@string/onboarding_pty_footer_left"
+                android:textColor="#6E7485"
+                android:textSize="9sp" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:letterSpacing="0.10"
+                android:text="@string/onboarding_pty_footer_right"
+                android:textColor="#6E7485"
+                android:textSize="9sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Post-Install Continue / Retry CTA (shown on completion or error) -->
+    <com.vibestudio.app.ui.VibeButton
+        android:id="@+id/btn_step2_action"
+        android:layout_width="match_parent"
+        android:layout_height="54dp"
+        android:layout_marginTop="16dp"
+        android:text="@string/onboarding_btn_continue"
+        android:visibility="gone" />
+
+    <!-- Bottom Spacer & Footer -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="18dp" />
+
+    <include layout="@layout/view_debian_footer" />
+
+</LinearLayout>

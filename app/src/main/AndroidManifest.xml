@@ -34,10 +34,6 @@
         </provider>
 
         <service 
-            android:name=".service.McpService"
-            android:exported="false" />
-
-        <service 
             android:name=".service.TerminalService"
             android:foregroundServiceType="dataSync"
             android:exported="false">

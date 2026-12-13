@@ -29,6 +29,7 @@ import com.vibestudio.app.chat.tool.ToolExecutionManager;
 import com.vibestudio.app.mcp.AutomatorMcpServer;
 import com.vibestudio.app.mcp.McpClientManager;
 import com.vibestudio.app.mcp.model.McpTool;
+import com.vibestudio.app.service.McpService;
 import com.vibestudio.app.service.LogViewerService;
 
 import java.io.File;
@@ -239,6 +240,7 @@ public class ChatSession {
     public void addUserMessage(final Context context, final String userText, final List<ChatAttachment> attachments) {
         if (userText == null || userText.trim().isEmpty()) return;
 
+        McpService.ensureStarted();
         mStopRequested = false;
         AutomatorMcpServer.resumeIfActive();
 

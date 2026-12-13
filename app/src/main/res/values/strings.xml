@@ -7,4 +7,100 @@
     <string name="paste_text">Paste</string>
     <string name="copy_text">Copy</string>
     <string name="text_selection_more">More…</string>
+
+    <!-- Brand -->
+    <string name="brand_name">VibeStudio</string>
+    <string name="brand_ide">IDE</string>
+    <string name="brand_tagline">Mobile-first agentic IDE</string>
+
+    <!-- Onboarding: Step 1 -->
+    <string name="onboarding_step1_eyebrow">01 / WORKSPACE SETUP</string>
+    <string name="onboarding_step1_headline">All you need is\nimagination\nand phone</string>
+    <string name="onboarding_step1_headline_accent">imagination</string>
+    <string name="onboarding_step1_description">In next step we\'ll install small Linux/Debian distribution as workspace environment for developing your apps. Installed subsystem has no access to your host Android OS.</string>
+    <string name="onboarding_preview_window_title">WORKSPACE</string>
+    <string name="onboarding_preview_prompt_symbol">&gt;</string>
+    <string name="onboarding_preview_workspace_path">~/workspace</string>
+    <string name="onboarding_preview_label_left">LOCAL ENVIRONMENT</string>
+    <string name="onboarding_preview_label_right">LINUX / DEBIAN</string>
+    <string name="onboarding_install_debian">Install Debian</string>
+    <string name="onboarding_tos_acknowledge">I acknowledge to Terms of Service regarding VibeStudio IDE and AI usage</string>
+    <string name="onboarding_tos_link">Terms of Service</string>
+    <string name="onboarding_tos_content_description">Acknowledge Terms of Service</string>
+    <string name="onboarding_tos_dialog_title">Terms of Service</string>
+    <string name="onboarding_tos_dialog_message">VibeStudio IDE is free and open-source software licensed under GPL-3.0.\n\n• Local Environment: Installs a sandboxed Debian Linux workspace inside the app\'s private storage with no access to your host Android OS.\n\n• AI Usage: AI assistant integrations are optional and connect directly to the provider you configure (e.g., Google Gemini, GitHub Copilot, OpenAI, Claude) using your own credentials, subject to that provider\'s terms.\n\n• Privacy: VibeStudio IDE has no user accounts and collects no telemetry.</string>
+    <string name="onboarding_tos_accept">Accept</string>
+    <string name="onboarding_tos_close">Close</string>
+    <string name="onboarding_powered_by">POWERED BY</string>
+    <string name="onboarding_powered_by_debian">Debian</string>
+
+    <!-- Onboarding: Step 2 (Installing Debian) -->
+    <string name="onboarding_step2_eyebrow">02 / WORKSPACE SETUP</string>
+    <string name="onboarding_step2_headline">Installing\nDebian</string>
+    <string name="onboarding_step2_headline_accent">Debian</string>
+    <string name="onboarding_step2_description">Setting up the Debian workspace for VibeStudio IDE. Follow the installation in the log below.</string>
+    <string name="onboarding_step2_status_preparing">Installing base packages</string>
+    <string name="onboarding_status_in_progress">IN PROGRESS</string>
+    <string name="onboarding_status_completed">COMPLETED</string>
+    <string name="onboarding_status_error">ERROR</string>
+    <string name="onboarding_pty_prompt">&gt;_</string>
+    <string name="onboarding_pty_title">Linux PTY</string>
+    <string name="onboarding_copy_log">COPY LOG</string>
+    <string name="onboarding_logs_copied">Logs copied</string>
+    <string name="onboarding_logs_clip_label">VibeStudio install log</string>
+    <string name="onboarding_pty_footer_left">INSTALL OUTPUT</string>
+    <string name="onboarding_pty_footer_right">DEBIAN WORKSPACE</string>
+    <string name="onboarding_btn_continue">Continue</string>
+    <string name="onboarding_btn_retry">Retry</string>
+
+    <!-- Onboarding: Stepper & Navigation -->
+    <string name="onboarding_step_welcome">Welcome</string>
+    <string name="onboarding_step_environment">Environment</string>
+    <string name="onboarding_step_git">Git</string>
+    <string name="onboarding_btn_back">Back</string>
+    <string name="onboarding_btn_later">Later</string>
+    <string name="onboarding_btn_next">Next</string>
+    <string name="onboarding_btn_installing">Installing...</string>
+    <string name="onboarding_btn_finish_launch">Finish &amp; Launch</string>
+
+    <!-- Onboarding: Status & Install -->
+    <string name="onboarding_browser_not_ready">VibeStudio Browser is not ready</string>
+    <string name="onboarding_env_installed">Debian Linux environment installed!</string>
+    <string name="onboarding_install_error">Installation error: %1$s</string>
+
+    <!-- Onboarding: Step 3 (Version Control / Git & SSH) -->
+    <string name="onboarding_vcs_title">Configure Version Control</string>
+    <string name="onboarding_git_user_title">Configure Git User and Email</string>
+    <string name="onboarding_git_user_desc">Set global author name and email for Git commits.</string>
+    <string name="onboarding_git_user_credentials">👤 %1$s &lt;%2$s&gt;</string>
+    <string name="onboarding_btn_configure">Configure</string>
+    <string name="onboarding_btn_configured">Configured</string>
+    <string name="onboarding_ssh_keys_title">Configure SSH keys</string>
+    <string name="onboarding_ssh_keys_desc">Generate or import SSH keys for remote Git repositories.</string>
+    <string name="onboarding_ssh_not_configured">not configured</string>
+    <string name="onboarding_btn_copy">📋 Copy</string>
+    <string name="onboarding_env_not_installed">Environment is not installed yet</string>
+    <string name="onboarding_git_dialog_title">Configure Git User</string>
+    <string name="onboarding_git_name_hint">Name (e.g. John Doe)</string>
+    <string name="onboarding_git_email_hint">Email (e.g. john@example.com)</string>
+    <string name="onboarding_btn_save">Save</string>
+    <string name="onboarding_btn_cancel">Cancel</string>
+    <string name="onboarding_git_fill_both">Please fill in both name and email</string>
+    <string name="onboarding_git_configuring">Configuring Git credentials...</string>
+    <string name="onboarding_git_saved">Git credentials saved!</string>
+    <string name="onboarding_git_failed">Failed to set Git credentials: %1$s</string>
+    <string name="onboarding_ssh_already_configured">SSH Key is already configured</string>
+    <string name="onboarding_ssh_dialog_title">Generate SSH Key</string>
+    <string name="onboarding_ssh_dialog_message">Generate a new ed25519 SSH key pair for remote Git authentication.</string>
+    <string name="onboarding_ssh_comment_hint">Comment / Hostname (e.g. vibestudio@termux)</string>
+    <string name="onboarding_ssh_default_comment">vibestudio@termux</string>
+    <string name="onboarding_ssh_passphrase_hint">Passphrase (optional)</string>
+    <string name="onboarding_btn_generate">Generate</string>
+    <string name="onboarding_ssh_generating">Generating SSH key...</string>
+    <string name="onboarding_ssh_generated">SSH key generated!</string>
+    <string name="onboarding_ssh_failed">Failed to generate SSH key</string>
+    <string name="onboarding_ssh_clip_label">SSH Public Key</string>
+    <string name="onboarding_ssh_copied">SSH public key copied to clipboard</string>
+    <string name="onboarding_ssh_copy_failed">Failed to copy SSH key</string>
+    <string name="onboarding_ssh_none_to_copy">No SSH key configured to copy</string>
 </resources>

@@ -20,4 +20,17 @@
         <attr format="reference" name="fastScrollHorizontalThumbDrawable"/>
         <attr format="reference" name="fastScrollHorizontalTrackDrawable"/>
     </declare-styleable>
+
+    <declare-styleable name="VibeButton">
+        <attr name="android:text" />
+        <attr name="vibeIcon" format="reference" />
+    </declare-styleable>
+
+    <declare-styleable name="VibeCheckBox">
+        <attr name="android:text" />
+        <attr name="android:checked" />
+        <attr name="vibeSize" format="enum">
+            <enum name="small" value="0" />
+        </attr>
+    </declare-styleable>
 </resources>

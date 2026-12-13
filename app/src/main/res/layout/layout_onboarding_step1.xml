@@ -1,0 +1,228 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/step1_layout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:scrollbars="none"
+    android:visibility="visible">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="24dp"
+        android:paddingTop="28dp"
+        android:paddingEnd="24dp"
+        android:paddingBottom="20dp">
+
+        <include layout="@layout/view_brand_header" />
+
+        <!-- Step Eyebrow -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="34dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <View
+                android:layout_width="16dp"
+                android:layout_height="1.5dp"
+                android:layout_marginEnd="8dp"
+                android:background="#1ECFBA" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:letterSpacing="0.10"
+                android:text="@string/onboarding_step1_eyebrow"
+                android:textColor="#1ECFBA"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- Hero Headline -->
+        <TextView
+            android:id="@+id/onboarding_hero_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:fontFamily="@font/poppins_semibold"
+            android:includeFontPadding="false"
+            android:letterSpacing="-0.02"
+            android:lineSpacingMultiplier="0.96"
+            android:text="@string/onboarding_step1_headline"
+            android:textColor="#F2F4F8"
+            android:textSize="36sp" />
+
+        <!-- Body Description -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:lineSpacingExtra="4dp"
+            android:text="@string/onboarding_step1_description"
+            android:textColor="#9A9FB0"
+            android:textSize="14sp" />
+
+        <!-- Workspace Terminal Preview Illustration Card -->
+        <FrameLayout
+            android:id="@+id/workspace_preview_card"
+            android:layout_width="match_parent"
+            android:layout_height="188dp"
+            android:layout_marginTop="26dp"
+            android:background="@drawable/bg_workspace_card">
+
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:scaleType="fitXY"
+                android:src="@drawable/bg_workspace_grid" />
+
+            <!-- Centered Terminal Window Mockup -->
+            <LinearLayout
+                android:layout_width="232dp"
+                android:layout_height="96dp"
+                android:layout_gravity="center"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/bg_workspace_terminal"
+                android:elevation="4dp"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="26dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp">
+
+                    <ImageView
+                        android:layout_width="26dp"
+                        android:layout_height="6dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_window_dots" />
+
+                    <View
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:letterSpacing="0.12"
+                        android:text="@string/onboarding_preview_window_title"
+                        android:textColor="#6E7485"
+                        android:textSize="8.5sp" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="#1E2330" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:fontFamily="monospace"
+                        android:text="@string/onboarding_preview_prompt_symbol"
+                        android:textColor="#6E7485"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:text="@string/onboarding_preview_workspace_path"
+                        android:textColor="#E6EAF2"
+                        android:textSize="13sp" />
+
+                    <View
+                        android:id="@+id/onboarding_cursor"
+                        android:layout_width="7dp"
+                        android:layout_height="15dp"
+                        android:layout_marginStart="6dp"
+                        android:background="#34E5C0" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Bottom Card Labels -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:orientation="horizontal"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="10dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:letterSpacing="0.10"
+                    android:text="@string/onboarding_preview_label_left"
+                    android:textColor="#585F70"
+                    android:textSize="8.5sp" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:letterSpacing="0.10"
+                    android:text="@string/onboarding_preview_label_right"
+                    android:textColor="#585F70"
+                    android:textSize="8.5sp" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <!-- Primary CTA Button: Install Debian -->
+        <com.vibestudio.app.ui.VibeButton
+            android:id="@+id/btn_install_debian"
+            android:layout_width="match_parent"
+            android:layout_height="54dp"
+            android:layout_marginTop="24dp"
+            android:text="@string/onboarding_install_debian"
+            app:vibeIcon="@drawable/ic_download" />
+
+        <!-- Terms of Service Acknowledgment -->
+        <com.vibestudio.app.ui.VibeCheckBox
+            android:id="@+id/checkbox_tos"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:contentDescription="@string/onboarding_tos_content_description"
+            android:text="@string/onboarding_tos_acknowledge"
+            app:vibeSize="small" />
+
+        <!-- Flexible Spacer -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:minHeight="24dp" />
+
+        <include layout="@layout/view_debian_footer" />
+
+    </LinearLayout>
+</ScrollView>

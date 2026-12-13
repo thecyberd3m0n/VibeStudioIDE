@@ -2,9 +2,11 @@ package com.vibestudio.app.test;
 
 import android.view.View;
 import android.widget.Button;
+import android.widget.TextView;
 
 import com.vibestudio.app.R;
 import com.vibestudio.app.activity.OnboardingActivity;
+import com.vibestudio.app.ui.VibeCheckBox;
 
 import org.junit.Assert;
 import org.junit.Test;
@@ -18,7 +20,7 @@ import org.robolectric.annotation.Config;
 public class OnboardingActivityTest {
 
     @Test
-    public void testOnboardingOpensAndDisplaysNextButton() {
+    public void testOnboardingOpensAndDisplaysStep1WorkspaceSetup() {
         OnboardingActivity activity = Robolectric.buildActivity(OnboardingActivity.class)
                 .create()
                 .start()
@@ -27,44 +29,56 @@ public class OnboardingActivityTest {
 
         Assert.assertNotNull("Activity should not be null", activity);
 
-        Button btnNext = activity.findViewById(R.id.btn_next);
-        Assert.assertNotNull("btn_next button should exist in layout", btnNext);
+        View step1Layout = activity.findViewById(R.id.step1_layout);
+        TextView heroTitle = activity.findViewById(R.id.onboarding_hero_title);
+        View btnInstallDebian = activity.findViewById(R.id.btn_install_debian);
+        VibeCheckBox checkboxTos = activity.findViewById(R.id.checkbox_tos);
 
-        // Print text representation of displayed UI tree (No expensive screenshots!)
-        String uiDump = ViewTreePrinter.dump(activity.getWindow().getDecorView());
-        System.out.println("=== UI Tree Dump ===");
-        System.out.println(uiDump);
+        Assert.assertNotNull("step1_layout should exist", step1Layout);
+        Assert.assertNotNull("onboarding_hero_title should exist", heroTitle);
+        Assert.assertNotNull("btn_install_debian should exist", btnInstallDebian);
+        Assert.assertNotNull("checkbox_tos should exist", checkboxTos);
 
-        // Assertions for UI content and state
-        Assert.assertEquals("Button text should be 'Next'", "Next", btnNext.getText().toString());
-        Assert.assertEquals("Button should be visible", View.VISIBLE, btnNext.getVisibility());
-        Assert.assertTrue("Button should be enabled", btnNext.isEnabled());
+        Assert.assertEquals("Step 1 should be visible initially", View.VISIBLE, step1Layout.getVisibility());
+        Assert.assertTrue("Hero title should contain imagination", heroTitle.getText().toString().contains("imagination"));
+        Assert.assertFalse("ToS checkbox should be unchecked initially", checkboxTos.isChecked());
+        Assert.assertFalse("Install Debian button should be disabled when ToS is unchecked", btnInstallDebian.isEnabled());
+
+        checkboxTos.setChecked(true);
+        Assert.assertTrue("Install Debian button should be enabled once ToS is checked", btnInstallDebian.isEnabled());
+
+        checkboxTos.setChecked(false);
+        Assert.assertFalse("Install Debian button should be disabled again when ToS is unchecked", btnInstallDebian.isEnabled());
     }
 
     @Test
-    public void testStep4VersionControlConfigurationLayoutAndControls() {
+    public void testStepTransitionAfterAcceptingTos() {
         OnboardingActivity activity = Robolectric.buildActivity(OnboardingActivity.class)
                 .create()
                 .start()
                 .resume()
                 .get();
 
-        Button btnNext = activity.findViewById(R.id.btn_next);
-        Button btnBack = activity.findViewById(R.id.btn_back);
+        View btnInstallDebian = activity.findViewById(R.id.btn_install_debian);
+        VibeCheckBox checkboxTos = activity.findViewById(R.id.checkbox_tos);
+        View step1Layout = activity.findViewById(R.id.step1_layout);
+        View step2Layout = activity.findViewById(R.id.step2_layout);
+        TextView statusBadge = activity.findViewById(R.id.status_badge_text);
         Button btnConfigGitUser = activity.findViewById(R.id.btn_config_git_user);
         Button btnConfigSshKeys = activity.findViewById(R.id.btn_config_ssh_keys);
         View vcsStepLayout = activity.findViewById(R.id.step3_layout);
 
+        Assert.assertNotNull("step2_layout should exist", step2Layout);
+        Assert.assertNotNull("status_badge_text should exist", statusBadge);
         Assert.assertNotNull("btn_config_git_user should exist", btnConfigGitUser);
         Assert.assertNotNull("btn_config_ssh_keys should exist", btnConfigSshKeys);
         Assert.assertNotNull("step3_layout (hosts Version Control controls) should exist", vcsStepLayout);
 
-        // Navigate step 1 -> step 2
-        btnNext.performClick();
-        Assert.assertEquals("Back button should show 'Back' on step 2", "Back", btnBack.getText().toString());
-
-        // Navigate step 2 -> step 3
-        btnNext.performClick();
-        Assert.assertEquals("Next button should say 'Installing...'", "Installing...", btnNext.getText().toString());
+        // Accept ToS and navigate step 1 -> step 2
+        checkboxTos.setChecked(true);
+        btnInstallDebian.performClick();
+        Assert.assertEquals("Step 1 should hide on step 2", View.GONE, step1Layout.getVisibility());
+        Assert.assertEquals("Step 2 should be visible after starting install", View.VISIBLE, step2Layout.getVisibility());
+        Assert.assertEquals("Status badge should show 'IN PROGRESS'", "IN PROGRESS", statusBadge.getText().toString());
     }
 }

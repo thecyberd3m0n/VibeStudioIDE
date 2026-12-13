@@ -3,9 +3,10 @@ package com.vibestudio.app.activity;
 import com.vibestudio.app.R;
 import com.vibestudio.app.db.DatabaseHelper;
 import com.vibestudio.app.logging.CrashHandler;
-import com.vibestudio.app.service.LogViewerService;
 import com.vibestudio.app.fragments.*;
 import com.vibestudio.app.git.GitManager;
+import com.vibestudio.app.ui.VibeButton;
+import com.vibestudio.app.ui.VibeCheckBox;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -15,6 +16,8 @@ import android.widget.EditText;
 
 import android.widget.Toast;
 import com.vibestudio.app.util.IntentUtils;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -23,13 +26,24 @@ import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.system.Os;
+import android.text.SpannableString;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.TextPaint;
+import android.text.method.LinkMovementMethod;
+import android.text.style.ClickableSpan;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.LeadingMarginSpan;
 import android.util.Log;
 import android.view.View;
+import android.view.Window;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import java.util.Locale;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -67,10 +81,26 @@ public class OnboardingActivity extends Activity {
     private int mCurrentStep = 1;
     private boolean mIsInstalling = false;
     private boolean mIsInstalled = false;
+    private boolean mInstallFailed = false;
+    private long mInstallStartMs = 0L;
+    private final SpannableStringBuilder mInstallLogBuilder = new SpannableStringBuilder();
+    private int mLastLogLineStart = -1;
+    private int mLastLogLineEnd = -1;
+    private boolean mLastLogLineIsError = false;
 
     private View mStep1Layout;
+    private View mLegacyStepsContainer;
     private View mStep2Layout;
     private View mStep3Layout;
+    private VibeButton mBtnInstallDebian;
+    private VibeButton mBtnStep2Action;
+    private VibeCheckBox mCheckboxTos;
+    private ObjectAnimator mStep1CursorAnimator;
+    private ObjectAnimator mStep2CursorAnimator;
+    private View mStatusBadgeContainer;
+    private View mStatusBadgeDot;
+    private TextView mStatusBadgeText;
+    private View mStep2Cursor;
 
     private TextView mStep1Indicator;
     private TextView mStep2Indicator;
@@ -119,16 +149,110 @@ public class OnboardingActivity extends Activity {
 
 
             if (isShareOrView) {
-                Toast.makeText(this, "VibeStudio Browser is not ready", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, R.string.onboarding_browser_not_ready, Toast.LENGTH_SHORT).show();
             }
 
             setContentView(R.layout.activity_onboarding);
 
+            Window window = getWindow();
+            if (window != null) {
+                int bgColor = Color.parseColor("#0B0C0F");
+                window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(bgColor));
+                window.setStatusBarColor(bgColor);
+                window.setNavigationBarColor(bgColor);
+            }
+
             mHandler = new Handler(Looper.getMainLooper());
 
             mStep1Layout = findViewById(R.id.step1_layout);
+            mLegacyStepsContainer = findViewById(R.id.legacy_steps_container);
             mStep2Layout = findViewById(R.id.step2_layout);
             mStep3Layout = findViewById(R.id.step3_layout);
+
+            applyAccentWord(findViewById(R.id.onboarding_hero_title),
+                    R.string.onboarding_step1_headline, R.string.onboarding_step1_headline_accent);
+            applyAccentWord(findViewById(R.id.onboarding_step2_title),
+                    R.string.onboarding_step2_headline, R.string.onboarding_step2_headline_accent);
+
+            View workspaceCard = findViewById(R.id.workspace_preview_card);
+            if (workspaceCard != null) {
+                workspaceCard.setClipToOutline(true);
+            }
+
+            mStep1CursorAnimator = startCursorBlink(findViewById(R.id.onboarding_cursor));
+            mStep2Cursor = findViewById(R.id.step2_cursor);
+            mStep2CursorAnimator = startCursorBlink(mStep2Cursor);
+
+            mStatusBadgeContainer = findViewById(R.id.status_badge_container);
+            mStatusBadgeDot = findViewById(R.id.status_badge_dot);
+            mStatusBadgeText = findViewById(R.id.status_badge_text);
+
+            View btnCopyLogs = findViewById(R.id.btn_copy_logs);
+            if (btnCopyLogs != null) {
+                btnCopyLogs.setOnClickListener(v -> copyInstallLogsToClipboard());
+            }
+
+            mBtnStep2Action = findViewById(R.id.btn_step2_action);
+            if (mBtnStep2Action != null) {
+                mBtnStep2Action.setOnClickListener(v -> {
+                    if (mIsInstalled) {
+                        mCurrentStep = 3;
+                        updateStepUi();
+                        configureGit3rdStep();
+                    } else if (!mIsInstalling) {
+                        installTermux2ndStep();
+                    }
+                });
+            }
+
+            mCheckboxTos = findViewById(R.id.checkbox_tos);
+            if (mCheckboxTos != null) {
+                String tosFull = getString(R.string.onboarding_tos_acknowledge);
+                String tosLink = getString(R.string.onboarding_tos_link);
+                SpannableString tosSpan = new SpannableString(tosFull);
+                int linkStart = tosFull.indexOf(tosLink);
+                if (linkStart >= 0) {
+                    tosSpan.setSpan(new ClickableSpan() {
+                        @Override
+                        public void onClick(@NonNull View widget) {
+                            showTermsOfServiceDialog();
+                        }
+
+                        @Override
+                        public void updateDrawState(@NonNull TextPaint ds) {
+                            ds.setColor(Color.parseColor("#A374FF"));
+                            ds.setUnderlineText(true);
+                        }
+                    }, linkStart, linkStart + tosLink.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+                mCheckboxTos.setText(tosSpan);
+                TextView txtTos = mCheckboxTos.getLabelView();
+                txtTos.setMovementMethod(LinkMovementMethod.getInstance());
+                txtTos.setHighlightColor(Color.TRANSPARENT);
+                mCheckboxTos.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                    if (mBtnInstallDebian != null) {
+                        mBtnInstallDebian.setEnabled(isChecked);
+                    }
+                });
+            }
+
+            mBtnInstallDebian = findViewById(R.id.btn_install_debian);
+            if (mBtnInstallDebian != null) {
+                mBtnInstallDebian.setEnabled(mCheckboxTos != null && mCheckboxTos.isChecked());
+                mBtnInstallDebian.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        if (mCheckboxTos != null && !mCheckboxTos.isChecked()) {
+                            return;
+                        }
+                        mCurrentStep = 2;
+                        updateStepUi();
+                        if (!mIsInstalled && !mIsInstalling) {
+                            installTermux2ndStep();
+                        }
+                    }
+                });
+            }
 
             mStep1Indicator = (TextView) findViewById(R.id.step1_indicator);
             mStep2Indicator = (TextView) findViewById(R.id.step2_indicator);
@@ -219,9 +343,90 @@ public class OnboardingActivity extends Activity {
         }
     }
 
+    @Override
+    protected void onDestroy() {
+        if (mStep1CursorAnimator != null) {
+            mStep1CursorAnimator.cancel();
+        }
+        if (mStep2CursorAnimator != null) {
+            mStep2CursorAnimator.cancel();
+        }
+        super.onDestroy();
+    }
+
+    private void applyAccentWord(@Nullable TextView target, int headlineRes, int accentRes) {
+        if (target == null) return;
+        String headline = getString(headlineRes);
+        String accentWord = getString(accentRes);
+        SpannableString span = new SpannableString(headline);
+        int start = headline.indexOf(accentWord);
+        if (start >= 0) {
+            span.setSpan(new ForegroundColorSpan(Color.parseColor("#A374FF")),
+                    start, start + accentWord.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        target.setText(span);
+    }
+
+    @Nullable
+    private ObjectAnimator startCursorBlink(@Nullable View cursorView) {
+        if (cursorView == null) return null;
+        ObjectAnimator animator = ObjectAnimator.ofFloat(cursorView, "alpha", 1f, 0.15f);
+        animator.setDuration(650);
+        animator.setRepeatMode(ValueAnimator.REVERSE);
+        animator.setRepeatCount(ValueAnimator.INFINITE);
+        animator.start();
+        return animator;
+    }
+
+    private void copyInstallLogsToClipboard() {
+        if (mInstallLogText == null) return;
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText(
+                    getString(R.string.onboarding_logs_clip_label),
+                    mInstallLogText.getText()));
+            Toast.makeText(this, R.string.onboarding_logs_copied, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showTermsOfServiceDialog() {
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(R.string.onboarding_tos_dialog_title)
+                .setMessage(R.string.onboarding_tos_dialog_message)
+                .setPositiveButton(R.string.onboarding_tos_accept, (dialog, which) -> {
+                    if (mCheckboxTos != null) {
+                        mCheckboxTos.setChecked(true);
+                    }
+                })
+                .setNegativeButton(R.string.onboarding_tos_close, null)
+                .show();
+    }
+
+    private void updateStatusBadge(boolean isError, boolean isCompleted) {
+        if (mStatusBadgeContainer == null || mStatusBadgeDot == null || mStatusBadgeText == null) {
+            return;
+        }
+        if (isError) {
+            mStatusBadgeContainer.setBackgroundResource(R.drawable.bg_status_pill_error);
+            mStatusBadgeDot.setBackgroundResource(R.drawable.dot_error);
+            mStatusBadgeText.setText(R.string.onboarding_status_error);
+            mStatusBadgeText.setTextColor(Color.parseColor("#F87171"));
+        } else {
+            mStatusBadgeContainer.setBackgroundResource(R.drawable.bg_status_pill_progress);
+            mStatusBadgeDot.setBackgroundResource(R.drawable.dot_teal);
+            mStatusBadgeText.setText(isCompleted
+                    ? R.string.onboarding_status_completed
+                    : R.string.onboarding_status_in_progress);
+            mStatusBadgeText.setTextColor(Color.parseColor("#34E5C0"));
+        }
+    }
+
     private void updateStepUi() {
         mStep1Layout.setVisibility(mCurrentStep == 1 ? View.VISIBLE : View.GONE);
         mStep2Layout.setVisibility(mCurrentStep == 2 ? View.VISIBLE : View.GONE);
+        if (mLegacyStepsContainer != null) {
+            mLegacyStepsContainer.setVisibility(mCurrentStep == 3 ? View.VISIBLE : View.GONE);
+        }
         mStep3Layout.setVisibility(mCurrentStep == 3 ? View.VISIBLE : View.GONE);
 
         updateIndicator(mStep1Indicator, mStep1Title, mCurrentStep == 1, mCurrentStep > 1);
@@ -230,27 +435,45 @@ public class OnboardingActivity extends Activity {
             updateIndicator(mStep3Indicator, mStep3Title, mCurrentStep == 3, false);
         }
 
+        if (mCurrentStep == 2) {
+            updateStatusBadge(mInstallFailed, mIsInstalled);
+            if (mStep2Cursor != null) {
+                mStep2Cursor.setVisibility(mIsInstalled || mInstallFailed ? View.GONE : View.VISIBLE);
+            }
+            if (mBtnStep2Action != null) {
+                if (mIsInstalled) {
+                    mBtnStep2Action.setText(R.string.onboarding_btn_continue);
+                    mBtnStep2Action.setVisibility(View.VISIBLE);
+                } else if (mInstallFailed) {
+                    mBtnStep2Action.setText(R.string.onboarding_btn_retry);
+                    mBtnStep2Action.setVisibility(View.VISIBLE);
+                } else {
+                    mBtnStep2Action.setVisibility(View.GONE);
+                }
+            }
+        }
+
         if (mCurrentStep == 3) {
-            mBtnBack.setText("Later");
+            mBtnBack.setText(R.string.onboarding_btn_later);
             mBtnBack.setVisibility(View.VISIBLE);
         } else {
-            mBtnBack.setText("Back");
+            mBtnBack.setText(R.string.onboarding_btn_back);
             mBtnBack.setVisibility(mCurrentStep > 1 && !mIsInstalling ? View.VISIBLE : View.INVISIBLE);
         }
 
         if (mCurrentStep == 1) {
-            mBtnNext.setText("Next");
+            mBtnNext.setText(R.string.onboarding_btn_next);
             mBtnNext.setEnabled(true);
         } else if (mCurrentStep == 2) {
             if (mIsInstalled) {
-                mBtnNext.setText("Next");
+                mBtnNext.setText(R.string.onboarding_btn_next);
                 mBtnNext.setEnabled(true);
             } else {
-                mBtnNext.setText("Installing...");
+                mBtnNext.setText(R.string.onboarding_btn_installing);
                 mBtnNext.setEnabled(false);
             }
         } else if (mCurrentStep == 3) {
-            mBtnNext.setText("Finish & Launch");
+            mBtnNext.setText(R.string.onboarding_btn_finish_launch);
         }
     }
 
@@ -275,11 +498,11 @@ public class OnboardingActivity extends Activity {
 
                         if (mBtnConfigGitUser != null) {
                             if (gitUserConfigured) {
-                                mBtnConfigGitUser.setText("Configured");
+                                mBtnConfigGitUser.setText(R.string.onboarding_btn_configured);
                                 mBtnConfigGitUser.setEnabled(false);
                                 mBtnConfigGitUser.setBackgroundResource(R.drawable.bg_btn_secondary);
                             } else {
-                                mBtnConfigGitUser.setText("Configure");
+                                mBtnConfigGitUser.setText(R.string.onboarding_btn_configure);
                                 mBtnConfigGitUser.setEnabled(true);
                                 mBtnConfigGitUser.setBackgroundResource(R.drawable.bg_btn_primary);
                             }
@@ -291,7 +514,7 @@ public class OnboardingActivity extends Activity {
 
                         if (mTxtGitUserCredentials != null) {
                             if (gitUserConfigured && gitUserName != null && !gitUserName.isEmpty() && gitUserEmail != null && !gitUserEmail.isEmpty()) {
-                                mTxtGitUserCredentials.setText("👤 " + gitUserName + " <" + gitUserEmail + ">");
+                                mTxtGitUserCredentials.setText(getString(R.string.onboarding_git_user_credentials, gitUserName, gitUserEmail));
                                 mTxtGitUserCredentials.setVisibility(View.VISIBLE);
                             } else {
                                 mTxtGitUserCredentials.setVisibility(View.GONE);
@@ -300,11 +523,11 @@ public class OnboardingActivity extends Activity {
 
                         if (mBtnConfigSshKeys != null) {
                             if (sshKeysConfigured) {
-                                mBtnConfigSshKeys.setText("Configured");
+                                mBtnConfigSshKeys.setText(R.string.onboarding_btn_configured);
                                 mBtnConfigSshKeys.setEnabled(false);
                                 mBtnConfigSshKeys.setBackgroundResource(R.drawable.bg_btn_secondary);
                             } else {
-                                mBtnConfigSshKeys.setText("Configure");
+                                mBtnConfigSshKeys.setText(R.string.onboarding_btn_configure);
                                 mBtnConfigSshKeys.setEnabled(true);
                                 mBtnConfigSshKeys.setBackgroundResource(R.drawable.bg_btn_primary);
                             }
@@ -318,7 +541,7 @@ public class OnboardingActivity extends Activity {
                             if (pubKey != null && !pubKey.trim().isEmpty()) {
                                 mTxtSshPublicKey.setText(pubKey);
                             } else {
-                                mTxtSshPublicKey.setText("not configured");
+                                mTxtSshPublicKey.setText(R.string.onboarding_ssh_not_configured);
                             }
                         }
 
@@ -339,25 +562,25 @@ public class OnboardingActivity extends Activity {
 
     public void onConfigureGitUserRequested() {
         if (!mIsInstalled) {
-            Toast.makeText(this, "Environment is not installed yet", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.onboarding_env_not_installed, Toast.LENGTH_SHORT).show();
             return;
         }
 
         AlertDialog.Builder builder = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert);
-        builder.setTitle("Configure Git User");
+        builder.setTitle(R.string.onboarding_git_dialog_title);
 
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(40, 20, 40, 20);
 
         final EditText inputName = new EditText(this);
-        inputName.setHint("Name (e.g. John Doe)");
+        inputName.setHint(R.string.onboarding_git_name_hint);
         inputName.setTextColor(Color.WHITE);
         inputName.setHintTextColor(Color.GRAY);
         layout.addView(inputName);
 
         final EditText inputEmail = new EditText(this);
-        inputEmail.setHint("Email (e.g. john@example.com)");
+        inputEmail.setHint(R.string.onboarding_git_email_hint);
         inputEmail.setTextColor(Color.WHITE);
         inputEmail.setHintTextColor(Color.GRAY);
         inputEmail.setInputType(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
@@ -374,68 +597,68 @@ public class OnboardingActivity extends Activity {
 
         builder.setView(layout);
 
-        builder.setPositiveButton("Save", (dialog, which) -> {
+        builder.setPositiveButton(R.string.onboarding_btn_save, (dialog, which) -> {
             String name = inputName.getText().toString().trim();
             String email = inputEmail.getText().toString().trim();
 
             if (name.isEmpty() || email.isEmpty()) {
-                Toast.makeText(OnboardingActivity.this, "Please fill in both name and email", Toast.LENGTH_SHORT).show();
+                Toast.makeText(OnboardingActivity.this, R.string.onboarding_git_fill_both, Toast.LENGTH_SHORT).show();
                 return;
             }
 
-            Toast.makeText(OnboardingActivity.this, "Configuring Git credentials...", Toast.LENGTH_SHORT).show();
+            Toast.makeText(OnboardingActivity.this, R.string.onboarding_git_configuring, Toast.LENGTH_SHORT).show();
             GitManager.getInstance().setGitCredentials(OnboardingActivity.this, name, email, null, (success, output) -> {
                 runOnUiThread(() -> {
                     boolean isConfigured = GitManager.getInstance().isGitUserConfigured(OnboardingActivity.this);
                     if (success || isConfigured) {
-                        Toast.makeText(OnboardingActivity.this, "Git credentials saved!", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(OnboardingActivity.this, R.string.onboarding_git_saved, Toast.LENGTH_SHORT).show();
                     } else {
-                        Toast.makeText(OnboardingActivity.this, "Failed to set Git credentials: " + output, Toast.LENGTH_LONG).show();
+                        Toast.makeText(OnboardingActivity.this, getString(R.string.onboarding_git_failed, output), Toast.LENGTH_LONG).show();
                     }
                     configureGit3rdStep();
                 });
             });
         });
 
-        builder.setNegativeButton("Cancel", (dialog, which) -> dialog.cancel());
+        builder.setNegativeButton(R.string.onboarding_btn_cancel, (dialog, which) -> dialog.cancel());
 
         builder.show();
     }
 
     public void onConfigureSshKeysRequested() {
         if (!mIsInstalled) {
-            Toast.makeText(this, "Environment is not installed yet", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.onboarding_env_not_installed, Toast.LENGTH_SHORT).show();
             return;
         }
 
         if (GitManager.getInstance().isSshKeyConfigured(this)) {
-            Toast.makeText(this, "SSH Key is already configured", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.onboarding_ssh_already_configured, Toast.LENGTH_SHORT).show();
             return;
         }
 
         AlertDialog.Builder builder = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert);
-        builder.setTitle("Generate SSH Key");
+        builder.setTitle(R.string.onboarding_ssh_dialog_title);
 
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(40, 20, 40, 20);
 
         TextView message = new TextView(this);
-        message.setText("Generate a new ed25519 SSH key pair for remote Git authentication.");
+        message.setText(R.string.onboarding_ssh_dialog_message);
         message.setTextColor(Color.LTGRAY);
         message.setTextSize(13);
         message.setPadding(0, 0, 0, 20);
         layout.addView(message);
 
         final EditText inputComment = new EditText(this);
-        inputComment.setHint("Comment / Hostname (e.g. vibestudio@termux)");
-        inputComment.setText("vibestudio@termux");
+        inputComment.setHint(R.string.onboarding_ssh_comment_hint);
+        inputComment.setText(R.string.onboarding_ssh_default_comment);
         inputComment.setTextColor(Color.WHITE);
         inputComment.setHintTextColor(Color.GRAY);
         layout.addView(inputComment);
 
         final EditText inputPassphrase = new EditText(this);
-        inputPassphrase.setHint("Passphrase (optional)");
+        inputPassphrase.setHint(R.string.onboarding_ssh_passphrase_hint);
         inputPassphrase.setTextColor(Color.WHITE);
         inputPassphrase.setHintTextColor(Color.GRAY);
         inputPassphrase.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -443,23 +666,23 @@ public class OnboardingActivity extends Activity {
 
         builder.setView(layout);
 
-        builder.setPositiveButton("Generate", (dialog, which) -> {
+        builder.setPositiveButton(R.string.onboarding_btn_generate, (dialog, which) -> {
             String comment = inputComment.getText().toString().trim();
             String passphrase = inputPassphrase.getText().toString();
-            Toast.makeText(OnboardingActivity.this, "Generating SSH key...", Toast.LENGTH_SHORT).show();
+            Toast.makeText(OnboardingActivity.this, R.string.onboarding_ssh_generating, Toast.LENGTH_SHORT).show();
             GitManager.getInstance().generateSshKey(OnboardingActivity.this, passphrase, comment, (success, output) -> {
                 runOnUiThread(() -> {
                     if (success || GitManager.getInstance().isSshKeyConfigured(OnboardingActivity.this)) {
-                        Toast.makeText(OnboardingActivity.this, "SSH key generated!", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(OnboardingActivity.this, R.string.onboarding_ssh_generated, Toast.LENGTH_SHORT).show();
                     } else {
-                        Toast.makeText(OnboardingActivity.this, "Failed to generate SSH key", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(OnboardingActivity.this, R.string.onboarding_ssh_failed, Toast.LENGTH_SHORT).show();
                     }
                     configureGit3rdStep();
                 });
             });
         });
 
-        builder.setNegativeButton("Cancel", null);
+        builder.setNegativeButton(R.string.onboarding_btn_cancel, null);
         builder.show();
     }
 
@@ -486,7 +709,54 @@ public class OnboardingActivity extends Activity {
         mHandler.post(new Runnable() {
             @Override
             public void run() {
-                mInstallLogText.append(text + "\n");
+                if (mInstallLogText == null) return;
+                if (mInstallStartMs == 0L) {
+                    mInstallStartMs = SystemClock.elapsedRealtime();
+                }
+                long elapsedSec = Math.max(0L, (SystemClock.elapsedRealtime() - mInstallStartMs) / 1000L);
+                String timestamp = String.format(Locale.US, "%02d:%02d  ", elapsedSec / 60L, elapsedSec % 60L);
+
+                // Dim the previous active line back to normal log text color
+                if (mLastLogLineStart >= 0 && mLastLogLineEnd <= mInstallLogBuilder.length() && !mLastLogLineIsError) {
+                    mInstallLogBuilder.setSpan(
+                            new ForegroundColorSpan(Color.parseColor("#D2D7E2")),
+                            mLastLogLineStart,
+                            mLastLogLineEnd,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+
+                if (mInstallLogBuilder.length() > 0) {
+                    mInstallLogBuilder.append('\n');
+                }
+                int tsStart = mInstallLogBuilder.length();
+                mInstallLogBuilder.append(timestamp);
+                mInstallLogBuilder.setSpan(
+                        new ForegroundColorSpan(Color.parseColor("#585F70")),
+                        tsStart,
+                        mInstallLogBuilder.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+
+                boolean isError = text != null && text.startsWith("[error]");
+                int msgStart = mInstallLogBuilder.length();
+                mInstallLogBuilder.append(text != null ? text : "");
+                int msgEnd = mInstallLogBuilder.length();
+                mInstallLogBuilder.setSpan(
+                        new ForegroundColorSpan(Color.parseColor(isError ? "#F87171" : "#34E5C0")),
+                        msgStart,
+                        msgEnd,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                int hangIndentPx = Math.round(mInstallLogText.getPaint().measureText(timestamp));
+                mInstallLogBuilder.setSpan(
+                        new LeadingMarginSpan.Standard(0, hangIndentPx),
+                        tsStart,
+                        msgEnd,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+
+                mLastLogLineStart = msgStart;
+                mLastLogLineEnd = msgEnd;
+                mLastLogLineIsError = isError;
+
+                mInstallLogText.setText(mInstallLogBuilder);
                 if (mInstallLogScroll != null) {
                     mInstallLogScroll.post(new Runnable() {
                         @Override
@@ -503,16 +773,30 @@ public class OnboardingActivity extends Activity {
         mHandler.post(new Runnable() {
             @Override
             public void run() {
+                if (mStatusMessage == null) return;
                 mStatusMessage.setText(message);
-                mStatusMessage.setTextColor(Color.parseColor(colorHex));
+                boolean isError = "#EF4444".equalsIgnoreCase(colorHex);
+                mStatusMessage.setTextColor(Color.parseColor(isError ? "#F87171" : "#F2F4F8"));
             }
         });
     }
 
     private void installTermux2ndStep() {
         mIsInstalling = true;
-        mBtnBack.setVisibility(View.INVISIBLE);
-        mBtnNext.setEnabled(false);
+        mInstallFailed = false;
+        mInstallStartMs = SystemClock.elapsedRealtime();
+        mInstallLogBuilder.clear();
+        mLastLogLineStart = -1;
+        mLastLogLineEnd = -1;
+        mLastLogLineIsError = false;
+        if (mInstallLogText != null) {
+            mInstallLogText.setText("");
+        }
+        if (mStatusMessage != null) {
+            mStatusMessage.setText(R.string.onboarding_step2_status_preparing);
+            mStatusMessage.setTextColor(Color.parseColor("#F2F4F8"));
+        }
+        updateStepUi();
 
         new Thread(new Runnable() {
             @Override
@@ -530,8 +814,9 @@ public class OnboardingActivity extends Activity {
                         public void run() {
                             mIsInstalling = false;
                             mIsInstalled = true;
-                            mStatusMessage.setText("Debian Linux environment installed!");
-                            mStatusMessage.setTextColor(Color.parseColor("#10B981"));
+                            mInstallFailed = false;
+                            mStatusMessage.setText(R.string.onboarding_env_installed);
+                            mStatusMessage.setTextColor(Color.parseColor("#F2F4F8"));
                             updateStepUi();
                         }
                     });
@@ -543,9 +828,11 @@ public class OnboardingActivity extends Activity {
                         @Override
                         public void run() {
                             mIsInstalling = false;
-                            mStatusMessage.setText("Installation error: " + err);
-                            mStatusMessage.setTextColor(Color.parseColor("#EF4444"));
+                            mInstallFailed = true;
+                            mStatusMessage.setText(getString(R.string.onboarding_install_error, err));
+                            mStatusMessage.setTextColor(Color.parseColor("#F87171"));
                             appendLog("[error] " + err);
+                            updateStepUi();
                         }
                     });
                 }
@@ -562,7 +849,7 @@ public class OnboardingActivity extends Activity {
             if (mDbHelper != null && mDbHelper.isEnvInitialized()) {
                 navigateToMain(intent);
             } else {
-                Toast.makeText(this, "VibeStudio Browser is not ready", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, R.string.onboarding_browser_not_ready, Toast.LENGTH_SHORT).show();
             }
         }
     }
@@ -595,23 +882,23 @@ public class OnboardingActivity extends Activity {
 
     public void copySshPublicKeyToClipboard() {
         if (!mIsInstalled) {
-            Toast.makeText(this, "No SSH key configured to copy", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.onboarding_ssh_none_to_copy, Toast.LENGTH_SHORT).show();
             return;
         }
         String pubKey = GitManager.getInstance().getSshPublicKey(this);
         if (pubKey != null && !pubKey.trim().isEmpty()) {
             try {
                 ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                ClipData clip = ClipData.newPlainText("SSH Public Key", pubKey);
+                ClipData clip = ClipData.newPlainText(getString(R.string.onboarding_ssh_clip_label), pubKey);
                 if (clipboard != null) {
                     clipboard.setPrimaryClip(clip);
-                    Toast.makeText(this, "SSH public key copied to clipboard", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, R.string.onboarding_ssh_copied, Toast.LENGTH_SHORT).show();
                 }
             } catch (Exception e) {
-                Toast.makeText(this, "Failed to copy SSH key", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, R.string.onboarding_ssh_copy_failed, Toast.LENGTH_SHORT).show();
             }
         } else {
-            Toast.makeText(this, "No SSH key configured to copy", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.onboarding_ssh_none_to_copy, Toast.LENGTH_SHORT).show();
         }
     }
 
