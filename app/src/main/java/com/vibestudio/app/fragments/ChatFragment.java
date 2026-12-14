@@ -772,17 +772,39 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
 
         if (requestCode == REQUEST_CODE_PICK_IMAGE && data != null && data.getData() != null) {
             handleSelectedUri(context, data.getData(), ChatAttachment.AttachmentType.PHOTO);
-        } else if (requestCode == REQUEST_CODE_TAKE_PHOTO && data != null) {
-            Bitmap photo = (Bitmap) data.getExtras().get("data");
+        } else if (requestCode == REQUEST_CODE_TAKE_PHOTO && data != null && data.getExtras() != null) {
+            final Bitmap photo = (Bitmap) data.getExtras().get("data");
             if (photo != null) {
-                handleBitmap(context, photo, "camera_photo.jpg", ChatAttachment.AttachmentType.CAMERA);
+                new Thread(() -> {
+                    try {
+                        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                        photo.compress(Bitmap.CompressFormat.JPEG, 90, baos);
+                        byte[] bytes = resizeImageIfNeeded(baos.toByteArray(), "image/jpeg");
+                        String base64Data = Base64.encodeToString(bytes, Base64.NO_WRAP);
+                        ChatAttachment attachment = new ChatAttachment("camera_photo.jpg", "image/jpeg", base64Data, ChatAttachment.AttachmentType.CAMERA, photo);
+                        Activity activity = getActivity();
+                        if (activity != null) {
+                            activity.runOnUiThread(() -> {
+                                Context ctx = getContext();
+                                if (ctx != null) addPendingAttachment(ctx, attachment);
+                            });
+                        }
+                    } catch (Exception e) {
+                        Activity activity = getActivity();
+                        if (activity != null) {
+                            activity.runOnUiThread(() -> {
+                                Context ctx = getContext();
+                                if (ctx != null) Toast.makeText(ctx, "Failed to process image: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                            });
+                        }
+                    }
+                }).start();
             }
         } else if (requestCode == REQUEST_CODE_PICK_FILE && data != null && data.getData() != null) {
             handleSelectedUri(context, data.getData(), ChatAttachment.AttachmentType.FILE);
         }
     }
 
-    
     private byte[] resizeImageIfNeeded(byte[] bytes, String mimeType) {
         if (mimeType == null || !mimeType.startsWith("image/") || "image/gif".equals(mimeType)) {
             return bytes;
@@ -794,11 +816,7 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
 
             int width = options.outWidth;
             int height = options.outHeight;
-            if (width <= 0 || height <= 0) return bytes;
-
-            if (width <= 768 && height <= 768) {
-                return bytes;
-            }
+            if (width <= 0 || height <= 0 || (width <= 768 && height <= 768)) return bytes;
 
             if (width > 2048 || height > 2048) {
                 float scaleFactor = 2048.0f / Math.max(width, height);
@@ -826,89 +844,64 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
     }
 
     private void handleSelectedUri(Context context, Uri uri, ChatAttachment.AttachmentType type) {
-        try {
-            String mimeType = context.getContentResolver().getType(uri);
-            if (mimeType == null) mimeType = "application/octet-stream";
+        final Context appCtx = context.getApplicationContext();
+        new Thread(() -> {
+            try {
+                String mimeType = appCtx.getContentResolver().getType(uri);
+                if (mimeType == null) mimeType = "application/octet-stream";
 
-            String fileName = getFileNameFromUri(context, uri);
-            InputStream is = context.getContentResolver().openInputStream(uri);
-            if (is == null) return;
+                String fileName = uri.getLastPathSegment();
+                if (fileName == null) fileName = "file";
+                int cut = fileName.lastIndexOf('/');
+                if (cut != -1) fileName = fileName.substring(cut + 1);
 
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int bytesRead;
-            while ((bytesRead = is.read(buffer)) != -1) {
-                baos.write(buffer, 0, bytesRead);
+                byte[] bytes;
+                try (InputStream is = appCtx.getContentResolver().openInputStream(uri)) {
+                    if (is == null) return;
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[8192];
+                    int bytesRead;
+                    while ((bytesRead = is.read(buffer)) != -1) {
+                        baos.write(buffer, 0, bytesRead);
+                    }
+                    bytes = baos.toByteArray();
+                }
+
+                Bitmap thumbnail = null;
+                if (mimeType.startsWith("image/")) {
+                    bytes = resizeImageIfNeeded(bytes, mimeType);
+                    if ("image/jpg".equalsIgnoreCase(mimeType)) mimeType = "image/jpeg";
+                    BitmapFactory.Options opts = new BitmapFactory.Options();
+                    opts.inJustDecodeBounds = true;
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+                    int inSampleSize = 1;
+                    while ((opts.outHeight / 2) / inSampleSize >= 120 && (opts.outWidth / 2) / inSampleSize >= 120) {
+                        inSampleSize *= 2;
+                    }
+                    opts.inSampleSize = inSampleSize;
+                    opts.inJustDecodeBounds = false;
+                    thumbnail = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+                }
+
+                String base64Data = Base64.encodeToString(bytes, Base64.NO_WRAP);
+                ChatAttachment attachment = new ChatAttachment(fileName, mimeType, base64Data, type, thumbnail);
+                Activity activity = getActivity();
+                if (activity != null) {
+                    activity.runOnUiThread(() -> {
+                        Context ctx = getContext();
+                        if (ctx != null) addPendingAttachment(ctx, attachment);
+                    });
+                }
+            } catch (Exception e) {
+                Activity activity = getActivity();
+                if (activity != null) {
+                    activity.runOnUiThread(() -> {
+                        Context ctx = getContext();
+                        if (ctx != null) Toast.makeText(ctx, "Failed to load file: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                    });
+                }
             }
-            is.close();
-
-            byte[] bytes = baos.toByteArray();
-            if (mimeType.startsWith("image/")) {
-                bytes = resizeImageIfNeeded(bytes, mimeType);
-                if ("image/jpg".equalsIgnoreCase(mimeType)) mimeType = "image/jpeg";
-            }
-            String base64Data = Base64.encodeToString(bytes, Base64.NO_WRAP);
-
-            Bitmap thumbnail = null;
-            if (mimeType.startsWith("image/")) {
-                thumbnail = decodeSampledBitmapFromBytes(bytes, 120, 120);
-            }
-
-            ChatAttachment attachment = new ChatAttachment(fileName, mimeType, base64Data, type, thumbnail);
-            addPendingAttachment(context, attachment);
-        } catch (Exception e) {
-            Toast.makeText(context, "Failed to load file: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    private void handleBitmap(Context context, Bitmap bitmap, String fileName, ChatAttachment.AttachmentType type) {
-        try {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, baos);
-            byte[] bytes = baos.toByteArray();
-            bytes = resizeImageIfNeeded(bytes, "image/jpeg");
-            String base64Data = Base64.encodeToString(bytes, Base64.NO_WRAP);
-
-            ChatAttachment attachment = new ChatAttachment(fileName, "image/jpeg", base64Data, type, bitmap);
-            addPendingAttachment(context, attachment);
-        } catch (Exception e) {
-            Toast.makeText(context, "Failed to process image: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    private String getFileNameFromUri(Context context, Uri uri) {
-        String fileName = uri.getLastPathSegment();
-        if (fileName == null) fileName = "file";
-        int cut = fileName.lastIndexOf('/');
-        if (cut != -1) {
-            fileName = fileName.substring(cut + 1);
-        }
-        return fileName;
-    }
-
-    private Bitmap decodeSampledBitmapFromBytes(byte[] bytes, int reqWidth, int reqHeight) {
-        final BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inJustDecodeBounds = true;
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
-
-        options.inSampleSize = calculateInSampleSize(options, reqWidth, reqHeight);
-        options.inJustDecodeBounds = false;
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
-    }
-
-    private int calculateInSampleSize(BitmapFactory.Options options, int reqWidth, int reqHeight) {
-        final int height = options.outHeight;
-        final int width = options.outWidth;
-        int inSampleSize = 1;
-
-        if (height > reqHeight || width > reqWidth) {
-            final int halfHeight = height / 2;
-            final int halfWidth = width / 2;
-            while ((halfHeight / inSampleSize) >= reqHeight && (halfWidth / inSampleSize) >= reqWidth) {
-                inSampleSize *= 2;
-            }
-        }
-        return inSampleSize;
+        }).start();
     }
 
     private void addPendingAttachment(Context context, ChatAttachment attachment) {
