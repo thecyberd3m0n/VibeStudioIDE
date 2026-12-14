@@ -89,6 +89,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".activity.MigrationActivity"
+            android:label="VibeStudio IDE"
+            android:exported="false"
+            android:theme="@style/AppTheme" />
+
         <activity 
             android:name=".activity.CrashActivity" 
             android:label="VibeStudio IDE - Error" 

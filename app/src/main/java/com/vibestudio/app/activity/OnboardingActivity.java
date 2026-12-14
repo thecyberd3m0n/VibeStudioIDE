@@ -128,7 +128,16 @@ public class OnboardingActivity extends Activity {
 
             if (mDbHelper.isEnvInitialized()) {
                 if (new File(getFilesDir(), "debian-fs/usr/bin/bash").exists()) {
-                    navigateToMain(launchIntent);
+                    boolean pending = false;
+                    try {
+                        pending = new com.vibestudio.app.env.EnvironmentInstaller(getApplicationContext(), mDbHelper, null).hasPendingMigrations();
+                    } catch (java.io.IOException ignored) { }
+                    if (pending) {
+                        startActivity(new Intent(launchIntent).setClass(this, MigrationActivity.class));
+                        finish();
+                    } else {
+                        navigateToMain(launchIntent);
+                    }
                     return;
                 }
                 // Legacy Termux-style environment (or missing rootfs): redo onboarding to install Debian.

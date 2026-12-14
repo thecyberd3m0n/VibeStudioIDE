@@ -325,6 +325,47 @@ public class EnvironmentInstaller {
         int rc = runInDebian(libDir, shim, tmp, deb, script);
         if (rc != 0) throw new IllegalStateException("Debian setup failed, exit=" + rc);
 
+        migrate();
         mDbHelper.setEnvInitialized(true);
+    }
+
+    /** Scripts assets/migrations/NNN-name.sh with NNN above the last applied number (setting "rootfs_migration"). */
+    private java.util.List<String> pendingMigrations() throws IOException {
+        String applied = mDbHelper.getSetting("rootfs_migration");
+        int last = applied == null ? 0 : Integer.parseInt(applied);
+        String[] all = getAssets().list("migrations");
+        java.util.Arrays.sort(all);
+        java.util.List<String> pending = new java.util.ArrayList<>();
+        for (String f : all) if (f.endsWith(".sh") && Integer.parseInt(f.substring(0, 3)) > last) pending.add(f);
+        return pending;
+    }
+
+    public boolean hasPendingMigrations() throws IOException { return !pendingMigrations().isEmpty(); }
+
+    /**
+     * Applies pending rootfs migrations as (fake) root inside the Debian rootfs. Runs after a fresh install and, for existing
+     * users, from MigrationActivity after an app update. Migration scripts must be idempotent; the number is stored per success.
+     */
+    public void migrate() throws Exception {
+        java.util.List<String> pending = pendingMigrations();
+        if (pending.isEmpty()) return;
+        File libDir = new File(ctx.getApplicationInfo().nativeLibraryDir);
+        File shim = TerminalSessionManager.prepareProotShim(ctx);
+        File tmp = new File(getFilesDir(), "proot-tmp");
+        tmp.mkdirs();
+        File deb = new File(getFilesDir(), "debian-fs");
+        File dir = new File(deb, "opt/vibestudio/migrations");
+        dir.mkdirs();
+        for (String f : getAssets().list("migrations")) {
+            try (InputStream in = getAssets().open("migrations/" + f)) {
+                Files.copy(in, new File(dir, f).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        for (String f : pending) {
+            appendLog("[migrate] " + f);
+            int rc = runInDebian(libDir, shim, tmp, deb, "bash /opt/vibestudio/migrations/" + f);
+            if (rc != 0) throw new IllegalStateException("Migration " + f + " failed, exit=" + rc);
+            mDbHelper.setSetting("rootfs_migration", String.valueOf(Integer.parseInt(f.substring(0, 3))));
+        }
     }
 }
