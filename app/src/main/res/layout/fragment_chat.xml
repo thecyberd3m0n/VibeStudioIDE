@@ -80,9 +80,12 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_chat_badge"
+            android:ellipsize="end"
             android:fontFamily="monospace"
             android:includeFontPadding="false"
             android:letterSpacing="0.08"
+            android:maxLines="1"
+            android:maxWidth="140dp"
             android:paddingStart="10dp"
             android:paddingTop="6dp"
             android:paddingEnd="10dp"
@@ -145,14 +148,13 @@
         </ScrollView>
     </LinearLayout>
 
-    <!-- Subtle Teal Progress Bar -->
     <ProgressBar
         android:id="@+id/chat_progress_bar"
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
         android:layout_height="3dp"
         android:indeterminate="true"
-        android:indeterminateTint="#34E5C0"
+        android:indeterminateDuration="1400"
         android:visibility="gone" />
 
     <!-- Agent Changes Card -->

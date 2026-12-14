@@ -20,8 +20,14 @@ import com.vibestudio.app.chat.model.ChatAttachment;
 import java.io.File;
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.Spannable;
@@ -66,10 +72,10 @@ import com.vibestudio.app.chat.skills.Skill;
 import java.util.ArrayList;
 import java.util.Locale;
 
+import com.vibestudio.app.chat.router.AiRouter;
 import com.vibestudio.app.chat.safety.WorkspaceChangesetTracker;
 import com.vibestudio.app.chat.session.ChatSessionManager;
 import com.vibestudio.app.mcp.ToolMessageFactory;
-import com.vibestudio.app.tab.TabItem;
 import com.vibestudio.app.view.BaseToolMessageView;
 import com.vibestudio.app.view.CustomStatusToolMessage;
 import com.vibestudio.app.view.ToolActivityGroupView;
@@ -172,6 +178,27 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
         mSkillAutocompleteContainer = root.findViewById(R.id.skill_autocomplete_container);
         mSkillAutocompleteList = root.findViewById(R.id.skill_autocomplete_list);
         mProgressBar = root.findViewById(R.id.chat_progress_bar);
+        // Non-Animatable level-driven Drawable so ProgressBar's wall-clock AlphaAnimation animates
+        // even when ValueAnimator.areAnimatorsEnabled() is false (sDurationScale == 0).
+        mProgressBar.setIndeterminateDrawable(new Drawable() {
+            private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override
+            public void draw(@NonNull Canvas canvas) {
+                Rect b = getBounds();
+                float w = b.width();
+                if (w <= 0) return;
+                float t = (getLevel() % 10000) / 10000f;
+                float v = Math.min(1f, t / 0.75f);
+                float u = t < 0.3f ? 0f : Math.min(1f, (t - 0.3f) / 0.7f);
+                mPaint.setColor(0x3334E5C0);
+                canvas.drawRect(b, mPaint);
+                mPaint.setColor(0xFF34E5C0);
+                canvas.drawRect(b.left + w * u * u, b.top, b.left + w * (1f - (1f - v) * (1f - v)), b.bottom, mPaint);
+            }
+            @Override public void setAlpha(int alpha) {}
+            @Override public void setColorFilter(@Nullable ColorFilter colorFilter) {}
+            @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+        });
         mChangesetBar = root.findViewById(R.id.chat_changeset_bar);
         mAttachmentsPreviewScroll = root.findViewById(R.id.chat_attachments_scroll);
         mAttachmentsPreviewContainer = root.findViewById(R.id.chat_attachments_container);
@@ -185,7 +212,6 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
 
         updateHeaderScope();
         updateSessionBadge();
-        root.post(this::updateSessionBadge);
 
         mMsgInput.setFilters(new InputFilter[] {
             new InputFilter() {
@@ -304,12 +330,36 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
 
     private void updateSessionBadge() {
         if (mSessionBadge == null) return;
-        TabItem tab = TabManager.getInstance().findTabByFragment(this);
-        if (tab != null && tab.getTitle() != null && !tab.getTitle().trim().isEmpty()) {
-            mSessionBadge.setText(tab.getTitle().trim().toUpperCase(Locale.US));
-        } else {
-            mSessionBadge.setText(R.string.chat_default_badge);
+        AiRouter router = AiRouter.getInstance();
+        Context context = getContext();
+        if (context != null) {
+            router.loadActiveProvider(context);
         }
+        String modelName = router.getActiveModelName(router.getActiveProviderName());
+        if (modelName == null || modelName.trim().isEmpty()) {
+            mSessionBadge.setText(R.string.chat_default_badge);
+            return;
+        }
+        String shortName = modelName.trim();
+        int slash = shortName.lastIndexOf('/');
+        if (slash >= 0 && slash < shortName.length() - 1) {
+            shortName = shortName.substring(slash + 1);
+        }
+        String[] spaceParts = shortName.split("\\s+");
+        shortName = spaceParts[spaceParts.length - 1];
+        String stripped = shortName.replaceAll(
+                "(?i)(-(?:\\d{4}-\\d{2}-\\d{2}|\\d{8}|\\d{2}-\\d{2}|\\d{3}|latest|preview|exp))+$",
+                ""
+        );
+        if (!stripped.isEmpty()) {
+            shortName = stripped;
+        }
+        while (shortName.length() > 14) {
+            int dash = shortName.indexOf('-');
+            if (dash < 0 || dash == shortName.length() - 1) break;
+            shortName = shortName.substring(dash + 1);
+        }
+        mSessionBadge.setText(shortName.toUpperCase(Locale.US));
     }
 
     
@@ -1012,6 +1062,7 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
     public void onHiddenChanged(boolean hidden) {
         super.onHiddenChanged(hidden);
         if (!hidden) {
+            updateSessionBadge();
             Context context = getContext();
             if (context != null) {
                 updateChangesetBar(context);
@@ -1023,6 +1074,7 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
     public void setUserVisibleHint(boolean isVisibleToUser) {
         super.setUserVisibleHint(isVisibleToUser);
         if (isVisibleToUser) {
+            updateSessionBadge();
             Context context = getContext();
             if (context != null) {
                 updateChangesetBar(context);
