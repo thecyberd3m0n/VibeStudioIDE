@@ -4,25 +4,25 @@
 set -euo pipefail
 OUT="${1:?outdir}"; ARCH="${ARCH:-arm64}"; SUITE="${SUITE:-bookworm}"; REV="${ROOTFS_REV:-1}"
 SNAP="${SNAPSHOT:-}"   # e.g. 20250101T000000Z -> reproducible snapshot.debian.org mirror
-MIRROR="http://deb.debian.org/debian"; [ -n "$SNAP" ] && MIRROR="http://snapshot.debian.org/archive/debian/$SNAP/"
+MIRROR="https://deb.debian.org/debian"; [ -n "$SNAP" ] && MIRROR="https://snapshot.debian.org/archive/debian/$SNAP/"
 # IDE-required tools (GitManager drives `git` over a PTY; Settings runs `ssh-keygen`; ssh for remotes)
 IDE_PKGS="git,openssh-client,ca-certificates,bash,coreutils,findutils,grep,sed,diffutils,patch,procps,curl,less"
 # Base "Linux distro" experience only. Languages, JDK, compilers, build tools etc. are NOT bundled:
-# they stay one `apt install` away (sources + indices are shipped).
+# they stay one `apt install` away (HTTPS sources + GPG keys are shipped).
 DISTRO_PKGS="python3,python3-pip,python3-venv,apt,dpkg,sudo,locales,bash-completion,man-db,nano,vim-tiny,wget,file,gawk,tar,gzip,xz-utils,zstd,unzip,zip,iproute2,iputils-ping,less"
 PKGS="$IDE_PKGS,$DISTRO_PKGS"
 R="$(mktemp -d)"; mkdir -p "$OUT"
 debootstrap --arch="$ARCH" --variant=minbase --include="$PKGS" "$SUITE" "$R" "$MIRROR"
 
-# Standard Debian sources (also when built from a snapshot mirror), indices kept so `apt install` works at once
+# Standard HTTPS Debian sources (also when built from a snapshot mirror) so proxies/carriers cannot serve stale InRelease files.
 cat > "$R/etc/apt/sources.list" <<SRC
-deb http://deb.debian.org/debian $SUITE main contrib non-free-firmware
-deb http://deb.debian.org/debian $SUITE-updates main contrib non-free-firmware
-deb http://security.debian.org/debian-security $SUITE-security main contrib non-free-firmware
+deb https://deb.debian.org/debian $SUITE main contrib non-free-firmware
+deb https://deb.debian.org/debian $SUITE-updates main contrib non-free-firmware
+deb https://security.debian.org/debian-security $SUITE-security main contrib non-free-firmware
 SRC
 # Developer tool repos (NodeSource Node 22, Adoptium Temurin, Microsoft dotnet). Keys are fetched HERE, on the CI host,
 # and baked into the image, so the app never downloads or runs anything at onboarding. Failure here fails the build.
-# Then `apt install nodejs temurin-21-jdk dotnet-sdk-10.0` works right away on the device.
+# Then `apt update && apt install nodejs temurin-21-jdk dotnet-sdk-10.0` works right away on the device.
 install -d -m 0755 "$R/etc/apt/keyrings" "$R/etc/apt/sources.list.d"
 add_repo() { # name, key-url, apt-line
   curl -fsSL --retry 3 "$2" | gpg --dearmor --yes -o "$R/etc/apt/keyrings/$1.gpg"
@@ -33,9 +33,13 @@ add_repo nodesource https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key "h
 add_repo adoptium https://packages.adoptium.net/artifactory/api/gpg/key/public "https://packages.adoptium.net/artifactory/deb $SUITE main"
 add_repo microsoft https://packages.microsoft.com/keys/microsoft.asc "https://packages.microsoft.com/debian/12/prod $SUITE main"
 
+# Validate all configured HTTPS repos & keys during build, then wipe cached APT lists before packing
+# (bookworm-security InRelease expires ~7 days after signing and must never be shipped inside .rfs).
 chroot "$R" apt-get update
 chroot "$R" dpkg-query -W -f='${Package} ${Version}\n' > "$OUT/MANIFEST-$ARCH.txt"
-# only drop downloaded .debs and logs; keep man pages, docs, locales, apt indices and sources
+chroot "$R" apt-get clean
+find "$R/var/lib/apt/lists" -mindepth 1 -maxdepth 1 ! -name partial -exec rm -rf {} +
+mkdir -p "$R/var/lib/apt/lists/partial"
 rm -rf "$R"/var/cache/apt/archives/*.deb "$R"/var/cache/apt/*.bin "$R"/var/log/*
 rm -rf "$R"/dev/* "$R"/proc/* "$R"/sys/*
 echo "nameserver 1.1.1.1" > "$R/etc/resolv.conf"

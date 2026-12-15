@@ -59,8 +59,13 @@ public class EnvironmentInstaller {
         return "debian-rootfs-" + arch + ".rfs";
     }
 
-    private static String[] debianEnv(File shim, File libDir, File tmp) {
-        return new String[]{"LD_LIBRARY_PATH=" + shim + ":" + libDir, "PROOT_LOADER=" + new File(libDir, "libprootloader.so"), "PROOT_TMP_DIR=" + tmp};
+    private String[] debianEnv(File shim, File libDir, File tmp) {
+        return new String[]{
+                "LD_LIBRARY_PATH=" + shim + ":" + libDir,
+                "PROOT_LOADER=" + new File(libDir, "libprootloader.so"),
+                "PROOT_TMP_DIR=" + tmp,
+                "PROOT_OWNER_DB=" + new File(getFilesDir(), "proot-owners.db")
+        };
     }
 
     private InputStream openRootfsStream(String filename) throws Exception {
@@ -287,7 +292,7 @@ public class EnvironmentInstaller {
 
     /** Runs a command through proot inside the Debian rootfs, streaming each output line to the install log. */
     private int runInDebian(File libDir, File shim, File tmp, File deb, String script) throws Exception {
-        ProcessBuilder pb = new ProcessBuilder(new File(libDir, "libproot.so").getPath(), "-0", "--link2symlink", "-r", deb.getPath(),
+        ProcessBuilder pb = new ProcessBuilder(new File(libDir, "libproot.so").getPath(), "-0", "--link2symlink", "--sysvipc", "-r", deb.getPath(),
                 "-b", "/dev", "-b", "/proc", "-b", "/sys", "-w", "/root",
                 "/usr/bin/env", "-i", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=/root", "TERM=dumb", "/bin/bash", "-c", script)
                 .redirectErrorStream(true);
@@ -297,6 +302,23 @@ public class EnvironmentInstaller {
             for (String l; (l = r.readLine()) != null; ) appendLog("[debian] " + l);
         }
         return p.waitFor();
+    }
+
+    /** Removes cached APT list files (preserving partial/ and lock) so stale InRelease files never break apt update. */
+    private void cleanStaleAptLists(File deb) {
+        File listsDir = new File(deb, "var/lib/apt/lists");
+        File[] entries = listsDir.listFiles();
+        if (entries == null) return;
+        for (File entry : entries) {
+            String name = entry.getName();
+            if ("partial".equals(name) || "lock".equals(name)) continue;
+            if (entry.isDirectory()) {
+                File[] children = entry.listFiles();
+                if (children != null) for (File c : children) c.delete();
+            }
+            entry.delete();
+        }
+        new File(listsDir, "partial").mkdirs();
     }
 
     /** Full install: initializes the Debian rootfs and executes bootstrap setup. */
@@ -310,6 +332,7 @@ public class EnvironmentInstaller {
             appendLog("[debian] extracting Debian rootfs...");
             extractRootfs(deb);
         }
+        cleanStaleAptLists(deb);
         try (FileOutputStream rc = new FileOutputStream(new File(deb, "etc/resolv.conf"))) {
             rc.write("nameserver 8.8.8.8\nnameserver 1.1.1.1\n".getBytes());
         }
@@ -354,6 +377,7 @@ public class EnvironmentInstaller {
         File tmp = new File(getFilesDir(), "proot-tmp");
         tmp.mkdirs();
         File deb = new File(getFilesDir(), "debian-fs");
+        cleanStaleAptLists(deb);
         File dir = new File(deb, "opt/vibestudio/migrations");
         dir.mkdirs();
         for (String f : getAssets().list("migrations")) {
