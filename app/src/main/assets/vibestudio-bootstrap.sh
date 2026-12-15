@@ -1,6 +1,5 @@
 #!/bin/bash
 # VibeStudio onboarding: runs as root inside the Debian rootfs (proot) after the bundled rootfs is extracted.
-# Fully offline: no apt, no curl, no downloaded code. Everything needed is already in the rootfs image.
 # Idempotent: safe to re-run.
 set -ex
 
@@ -19,5 +18,15 @@ chmod 4755 /usr/bin/sudo
 mkdir -p /etc/apt/apt.conf.d
 echo 'DPkg::Post-Invoke { "chmod 4755 /usr/bin/sudo 2>/dev/null || true"; };' > /etc/apt/apt.conf.d/99vibestudio-sudo
 id dev
+
+echo "[vibestudio-bootstrap] Ensuring HTTPS APT sources and refreshing package lists..."
+if [ -f /etc/apt/sources.list ]; then
+  sed -i -E 's#http://(deb|security)\.debian\.org#https://\1.debian.org#g' /etc/apt/sources.list
+fi
+if [ -d /etc/apt/sources.list.d ]; then
+  find /etc/apt/sources.list.d -maxdepth 1 -type f -name '*.list' \
+    -exec sed -i -E 's#http://(deb|security)\.debian\.org#https://\1.debian.org#g' {} +
+fi
+sudo apt-get update
 
 echo "[vibestudio-bootstrap] Environment setup completed!"

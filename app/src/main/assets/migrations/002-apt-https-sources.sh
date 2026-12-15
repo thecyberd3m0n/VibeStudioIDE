@@ -19,4 +19,7 @@ if [ -d /var/lib/apt/lists ]; then
   mkdir -p /var/lib/apt/lists/partial
 fi
 
+# 3. Refresh APT package lists over HTTPS; fail migration/onboarding if exit code is non-zero.
+sudo apt-get update
+
 echo "[migration 002] done"
