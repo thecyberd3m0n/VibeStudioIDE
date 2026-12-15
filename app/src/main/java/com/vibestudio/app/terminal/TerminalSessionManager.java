@@ -177,7 +177,7 @@ public class TerminalSessionManager {
             File prootTmp = new File(filesDir, "proot-tmp");
             prootTmp.mkdirs();
             String shellPath = new File(libDir, "libproot.so").getAbsolutePath();
-            String[] args = new String[]{"-0", "--link2symlink", "-r", debRoot,
+            String[] args = new String[]{"-0", "--link2symlink", "--sysvipc", "-r", debRoot,
                     "-b", "/dev", "-b", "/proc", "-b", "/sys",
                     "-b", homeDir.getAbsolutePath() + ":" + homeDir.getAbsolutePath(),
                     "-b", tmpDir.getAbsolutePath() + ":/tmp",
@@ -192,7 +192,8 @@ public class TerminalSessionManager {
             String[] envVars = new String[]{
                     "LD_LIBRARY_PATH=" + shimDir.getAbsolutePath() + ":" + libDir,
                     "PROOT_LOADER=" + new File(libDir, "libprootloader.so").getAbsolutePath(),
-                    "PROOT_TMP_DIR=" + prootTmp.getAbsolutePath()
+                    "PROOT_TMP_DIR=" + prootTmp.getAbsolutePath(),
+                    "PROOT_OWNER_DB=" + new File(filesDir, "proot-owners.db").getAbsolutePath()
             };
 
 

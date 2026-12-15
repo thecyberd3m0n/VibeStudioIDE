@@ -46,7 +46,7 @@ def _run_terminal_tab_test(dev: AdbDevice, cfg: dict[str, Any]) -> dict[str, Any
         dev.wait_for_node(timeout=10.0, short_id="terminal_view")
         time.sleep(2.0)
 
-        svc = inspect_service(dev, app_id, ".service.TerminalService")
+        svc = inspect_service(dev, app_id, "com.vibestudio.app.service.TerminalService")
         fatals = log.find_fatal_errors()
 
     assert not fatals, f"Fatal errors opening terminal tab: {fatals[:5]}"

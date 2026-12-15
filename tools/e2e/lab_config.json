@@ -1,16 +1,16 @@
 {
-  "app_id": "com.vibestudio.app",
-  "apk_path": "../../app/build/outputs/apk/debug/app-debug.apk",
-  "launch_activity": ".activity.OnboardingActivity",
+  "app_id": "dev.vibestudioide.app",
+  "apk_path": "../../app/build/outputs/apk/dev/debug/app-dev-debug.apk",
+  "launch_activity": "com.vibestudio.app.activity.OnboardingActivity",
   "primary_role": "pixel",
   "suite": "tests",
   "crash_patterns": [
     "CrashActivity",
-    "com\\.vibestudio\\.app:crash_process"
+    "dev\\.vibestudioide\\.app:crash_process"
   ],
   "services": [
-    ".service.TerminalService",
-    ".service.McpService"
+    "com.vibestudio.app.service.TerminalService",
+    "com.vibestudio.app.service.McpService"
   ],
   "devices": {
     "pixel": {
