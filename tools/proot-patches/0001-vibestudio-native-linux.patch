@@ -1,0 +1,1036 @@
+diff --git a/src/GNUmakefile b/src/GNUmakefile
+index 687e659..4a6ddfc 100644
+--- a/src/GNUmakefile
++++ b/src/GNUmakefile
+@@ -78,6 +78,7 @@ OBJECTS += \
+ 	extension/fake_id0/symlink.o \
+ 	extension/fake_id0/mk.o \
+ 	extension/fake_id0/stat.o \
++	extension/fake_id0/owner_db.o \
+         extension/fake_id0/helper_functions.o \
+ 	extension/fake_id0/fake_id0.o \
+ 	extension/hidden_files/hidden_files.o \
+diff --git a/src/extension/ashmem_memfd/ashmem_memfd.c b/src/extension/ashmem_memfd/ashmem_memfd.c
+index b215af8..9e93cd4 100644
+--- a/src/extension/ashmem_memfd/ashmem_memfd.c
++++ b/src/extension/ashmem_memfd/ashmem_memfd.c
+@@ -1,6 +1,7 @@
+ #if defined(__ANDROID__) || defined(__BIONIC__)
+
+ #include <stdlib.h>
++#include <string.h>
+ #include <signal.h>
+ #include <unistd.h>
+ #include <sys/syscall.h>  /* __NR_memfd_create,  */
+diff --git a/src/extension/fake_id0/chown.c b/src/extension/fake_id0/chown.c
+index 32da1d0..f4d8df4 100644
+--- a/src/extension/fake_id0/chown.c
++++ b/src/extension/fake_id0/chown.c
+@@ -1,9 +1,15 @@
+ #include <linux/limits.h>
+ #include <errno.h>
++#include <fcntl.h>
++#include <stdio.h>
++#include <sys/stat.h>
+
++#include "path/path.h"
+ #include "syscall/sysnum.h"
++#include "tracee/mem.h"
+ #include "extension/fake_id0/chown.h"
+ #include "extension/fake_id0/helper_functions.h"
++#include "extension/fake_id0/owner_db.h"
+
+ #ifndef USERLAND
+ int handle_chown_enter_end(Tracee *tracee, Config *config, Reg uid_sysarg, Reg gid_sysarg) {
+@@ -15,13 +21,114 @@ int handle_chown_enter_end(Tracee *tracee, Config *config, Reg uid_sysarg, Reg g
+
+ 	/* Swap actual and emulated ids to get a chance of
+ 	 * success.  */
+-	if (uid == config->ruid)
++	if (uid == config->ruid || uid == config->euid)
+ 		poke_reg(tracee, uid_sysarg, get_host_uid());
+-	if (gid == config->rgid)
++	if (gid == config->rgid || gid == config->egid)
+ 		poke_reg(tracee, gid_sysarg, get_host_gid());
+
+ 	return 0;
+ }
++
++int handle_chown_exit_end(Tracee *tracee, Config *config, word_t sysnum) {
++	Reg uid_sysarg = SYSARG_2;
++	Reg gid_sysarg = SYSARG_3;
++	uid_t req_uid;
++	gid_t req_gid;
++	uid_t cur_uid;
++	gid_t cur_gid;
++	struct stat st;
++	char host_path[PATH_MAX];
++	int status = -1;
++
++	(void) config;
++
++	if ((int) peek_reg(tracee, CURRENT, SYSARG_RESULT) != 0)
++		return 0;
++
++	if (!owner_db_is_ready())
++		return 0;
++
++	if (sysnum == PR_fchownat) {
++		uid_sysarg = SYSARG_3;
++		gid_sysarg = SYSARG_4;
++	}
++
++	req_uid = (uid_t) peek_reg(tracee, ORIGINAL, uid_sysarg);
++	req_gid = (gid_t) peek_reg(tracee, ORIGINAL, gid_sysarg);
++
++	if (req_uid == (uid_t) -1 && req_gid == (gid_t) -1)
++		return 0;
++
++	switch (sysnum) {
++	case PR_fchown:
++	case PR_fchown32: {
++		int fd = (int) peek_reg(tracee, ORIGINAL, SYSARG_1);
++		char link_path[64];
++		snprintf(link_path, sizeof(link_path), "/proc/%d/fd/%d", tracee->pid, fd);
++		status = stat(link_path, &st);
++		break;
++	}
++
++	case PR_lchown:
++	case PR_lchown32:
++		if (read_path(tracee, host_path, peek_reg(tracee, MODIFIED, SYSARG_1)) >= 0)
++			status = lstat(host_path, &st);
++		break;
++
++	case PR_chown:
++	case PR_chown32:
++		if (read_path(tracee, host_path, peek_reg(tracee, MODIFIED, SYSARG_1)) >= 0)
++			status = stat(host_path, &st);
++		break;
++
++	case PR_fchownat: {
++		word_t flags = peek_reg(tracee, ORIGINAL, SYSARG_5);
++		int path_len = read_string(tracee, host_path, peek_reg(tracee, MODIFIED, SYSARG_2), PATH_MAX);
++		if (path_len < 0)
++			break;
++		if (host_path[0] == '\0' && (flags & AT_EMPTY_PATH) != 0) {
++			int dirfd = (int) peek_reg(tracee, ORIGINAL, SYSARG_1);
++			if (dirfd == AT_FDCWD) {
++				if (getcwd2(tracee, host_path) == 0)
++					status = stat(host_path, &st);
++			} else {
++				char link_path[64];
++				snprintf(link_path, sizeof(link_path), "/proc/%d/fd/%d", tracee->pid, dirfd);
++				status = stat(link_path, &st);
++			}
++		} else if ((flags & AT_SYMLINK_NOFOLLOW) != 0) {
++			status = lstat(host_path, &st);
++		} else {
++			status = stat(host_path, &st);
++		}
++		break;
++	}
++
++	default:
++		break;
++	}
++
++	if (status < 0)
++		return 0;
++
++	if (st.st_uid != get_host_uid() && st.st_gid != get_host_gid())
++		return 0;
++
++	cur_uid = 0;
++	cur_gid = 0;
++	(void) owner_db_get(st.st_dev, st.st_ino, &cur_uid, &cur_gid);
++
++	if (req_uid == (uid_t) -1)
++		req_uid = cur_uid;
++	if (req_gid == (gid_t) -1)
++		req_gid = cur_gid;
++
++	if (req_uid == 0 && req_gid == 0)
++		owner_db_del(st.st_dev, st.st_ino);
++	else
++		owner_db_set(st.st_dev, st.st_ino, req_uid, req_gid);
++	return 0;
++}
+ #endif /* ifndef USERLAND */
+
+ #ifdef USERLAND
+diff --git a/src/extension/fake_id0/chown.h b/src/extension/fake_id0/chown.h
+index 44ec109..f3c8e42 100644
+--- a/src/extension/fake_id0/chown.h
++++ b/src/extension/fake_id0/chown.h
+@@ -7,6 +7,7 @@
+
+ #ifndef USERLAND
+ int handle_chown_enter_end(Tracee *tracee, Config *config, Reg uid_sysarg, Reg gid_sysarg);
++int handle_chown_exit_end(Tracee *tracee, Config *config, word_t sysnum);
+ #endif /* ifndef USERLAND */
+
+ #ifdef USERLAND
+diff --git a/src/extension/fake_id0/config.h b/src/extension/fake_id0/config.h
+index 5203d81..407287e 100644
+--- a/src/extension/fake_id0/config.h
++++ b/src/extension/fake_id0/config.h
+@@ -39,6 +39,15 @@ typedef struct {
+ 	 * through a POSIX ACL, NULL if there's no such file.  */
+ 	char *pending_path;
+ 	mode_t pending_mode;
++#else
++#define FAKE_ID0_MAX_GROUPS 64
++	gid_t groups[FAKE_ID0_MAX_GROUPS];
++	size_t ngroups;
++
++	bool pending_create;
++	bool has_pending_unlink;
++	dev_t pending_unlink_dev;
++	ino_t pending_unlink_ino;
+ #endif
+ } Config;
+
+diff --git a/src/extension/fake_id0/fake_id0.c b/src/extension/fake_id0/fake_id0.c
+index e138414..cf4f7f4 100644
+--- a/src/extension/fake_id0/fake_id0.c
++++ b/src/extension/fake_id0/fake_id0.c
+@@ -55,6 +55,8 @@
+ #include "extension/fake_id0/sendmsg.h"
+ #include "extension/fake_id0/socket.h"
+ #include "extension/fake_id0/stat.h"
++#include "extension/fake_id0/owner_db.h"
++#include "extension/fake_id0/helper_functions.h"
+ #ifdef USERLAND
+ #include "extension/fake_id0/open.h"
+ #include "extension/fake_id0/unlink.h"
+@@ -359,8 +361,13 @@ static FilteredSysnum filtered_sysnums[] = {
+ 	{ PR_geteuid32,		0 },
+ 	{ PR_getgid,		0 },
+ 	{ PR_getgid32,		0 },
++#ifdef USERLAND
+ 	{ PR_getgroups,		FILTER_SYSEXIT },
+ 	{ PR_getgroups32,	FILTER_SYSEXIT },
++#else
++	{ PR_getgroups,		0 },
++	{ PR_getgroups32,	0 },
++#endif
+ 	{ PR_getresgid,		FILTER_SYSEXIT },
+ 	{ PR_getresgid32,	FILTER_SYSEXIT },
+ 	{ PR_getresuid,		FILTER_SYSEXIT },
+@@ -385,8 +392,13 @@ static FilteredSysnum filtered_sysnums[] = {
+ 	{ PR_setfsuid32,	FILTER_SYSEXIT },
+ 	{ PR_setgid,		FILTER_SYSEXIT },
+ 	{ PR_setgid32,		FILTER_SYSEXIT },
++#ifdef USERLAND
+ 	{ PR_setgroups,		FILTER_SYSEXIT },
+ 	{ PR_setgroups32,	FILTER_SYSEXIT },
++#else
++	{ PR_setgroups,		0 },
++	{ PR_setgroups32,	0 },
++#endif
+ 	{ PR_setregid,		FILTER_SYSEXIT },
+ 	{ PR_setregid32,	FILTER_SYSEXIT },
+ 	{ PR_setreuid,		FILTER_SYSEXIT },
+@@ -602,7 +614,7 @@ static int handle_perm_err_exit_end(Tracee *tracee, Config *config, bool even_if
+
+ 	/* Force success if the tracee was supposed to have
+ 	 * the capability.  */
+-	if (even_if_not_root || config->euid == 0) /* TODO: || HAS_CAP(...) */
++	if (even_if_not_root || config->euid == 0 || config->caps_active) /* TODO: || HAS_CAP(...) */
+ 		poke_reg(tracee, SYSARG_RESULT, 0);
+
+ 	return 0;
+@@ -851,16 +853,13 @@ static int handle_sysenter_end(Tracee *tracee, Config *config)
+ #endif
+
+ #ifndef USERLAND
++	case PR_openat2:
+ 	case PR_openat: {
+ 		char path[PATH_MAX];
+ 		char prefix[64];
+ 		char *end;
+ 		int fd_num;
+
+-		/* Only apply when the tracee has fake root (DAC override). */
+-		if (config->euid != 0)
+-			return 0;
+-
+ 		/* Read the translated (host) path from the CURRENT registers.
+ 		 * helper_functions.h is USERLAND-only so use read_string directly. */
+ 		if (read_string(tracee, path,
+@@ -868,6 +867,31 @@ static int handle_sysenter_end(Tracee *tracee, Config *config)
+ 				PATH_MAX) < 0)
+ 			return 0;
+
++		/* Track newly created files by non-root users in owner_db. */
++		if (owner_db_is_ready()
++		    && (config->fsuid != 0 || config->fsgid != 0)) {
++			uint64_t open_flags;
++			if (sysnum == PR_openat2) {
++				errno = 0;
++				open_flags = peek_uint64(tracee, peek_reg(tracee, CURRENT, SYSARG_3));
++				if (errno != 0)
++					open_flags = 0;
++			} else {
++				open_flags = peek_reg(tracee, CURRENT, SYSARG_3);
++			}
++			if ((open_flags & O_CREAT) != 0) {
++				struct stat existing;
++				if (lstat(path, &existing) != 0) {
++					config->pending_create = true;
++					return request_sysexit(tracee);
++				}
++			}
++		}
++
++		/* Only apply /proc/<pid>/fd/N dup when the tracee has fake root (DAC override). */
++		if (config->euid != 0)
++			return 0;
++
+ 		/* Check if the path is /proc/<tracee->pid>/fd/<N>.  This
+ 		 * arises when the guest opens /dev/stderr, /dev/stdout, or
+ 		 * /proc/self/fd/N — e.g. when a log file is a symlink to
+@@ -938,6 +962,75 @@ static int handle_sysenter_end(Tracee *tracee, Config *config)
+ 		poke_reg(tracee, SYSARG_1, (word_t) fd_num);
+ 		return 0;
+ 	}
++
++	case PR_open:
++	case PR_creat:
++		if (owner_db_is_ready()
++		    && (config->fsuid != 0 || config->fsgid != 0)
++		    && (sysnum == PR_creat || (peek_reg(tracee, CURRENT, SYSARG_2) & O_CREAT) != 0)) {
++			char path[PATH_MAX];
++			struct stat existing;
++			if (read_string(tracee, path, peek_reg(tracee, CURRENT, SYSARG_1), PATH_MAX) >= 0
++			    && lstat(path, &existing) != 0) {
++				config->pending_create = true;
++				return request_sysexit(tracee);
++			}
++		}
++		return 0;
++
++	case PR_mkdir:
++	case PR_mkdirat:
++	case PR_mknod:
++	case PR_mknodat:
++	case PR_symlink:
++	case PR_symlinkat:
++		if (owner_db_is_ready() && (config->fsuid != 0 || config->fsgid != 0)) {
++			config->pending_create = true;
++			return request_sysexit(tracee);
++		}
++		return 0;
++
++	case PR_unlink:
++	case PR_unlinkat:
++	case PR_rmdir:
++		if (owner_db_is_ready()) {
++			char path[PATH_MAX];
++			struct stat st;
++			Reg path_reg = (sysnum == PR_unlinkat) ? SYSARG_2 : SYSARG_1;
++			if (read_string(tracee, path, peek_reg(tracee, CURRENT, path_reg), PATH_MAX) >= 0
++			    && lstat(path, &st) == 0
++			    && (st.st_nlink <= 1 || S_ISDIR(st.st_mode))
++			    && owner_db_get(st.st_dev, st.st_ino, NULL, NULL)) {
++				config->pending_unlink_dev = st.st_dev;
++				config->pending_unlink_ino = st.st_ino;
++				config->has_pending_unlink = true;
++				return request_sysexit(tracee);
++			}
++		}
++		return 0;
++
++	case PR_rename:
++	case PR_renameat:
++	case PR_renameat2:
++		if (owner_db_is_ready()) {
++			char src_path[PATH_MAX];
++			char dst_path[PATH_MAX];
++			struct stat st;
++			Reg src_reg = (sysnum == PR_rename) ? SYSARG_1 : SYSARG_2;
++			Reg dst_reg = (sysnum == PR_rename) ? SYSARG_2 : SYSARG_4;
++			if (read_string(tracee, src_path, peek_reg(tracee, CURRENT, src_reg), PATH_MAX) >= 0
++			    && read_string(tracee, dst_path, peek_reg(tracee, CURRENT, dst_reg), PATH_MAX) >= 0
++			    && strcmp(src_path, dst_path) != 0
++			    && lstat(dst_path, &st) == 0
++			    && (st.st_nlink <= 1 || S_ISDIR(st.st_mode))
++			    && owner_db_get(st.st_dev, st.st_ino, NULL, NULL)) {
++				config->pending_unlink_dev = st.st_dev;
++				config->pending_unlink_ino = st.st_ino;
++				config->has_pending_unlink = true;
++				return request_sysexit(tracee);
++			}
++		}
++		return 0;
+ #endif /* ifndef USERLAND */
+
+ 	/* These syscalls are fully emulated.  Their exit stage, if
+@@ -978,15 +1081,73 @@ static int handle_sysenter_end(Tracee *tracee, Config *config)
+
+ 	case PR_setgroups:
+ 	case PR_setgroups32:
++#ifdef USERLAND
++		set_sysnum(tracee, PR_void);
++		return 0;
++#else
++	{
++		size_t size = (size_t) peek_reg(tracee, ORIGINAL, SYSARG_1);
++		word_t list = peek_reg(tracee, ORIGINAL, SYSARG_2);
++		bool is_16bit = (sysnum == PR_setgroups) && is_32on64_mode(tracee);
++
++		if (config->euid != 0 && !config->caps_active)
++			return answer_at_enter(tracee, -EPERM);
++		if (size > FAKE_ID0_MAX_GROUPS)
++			return answer_at_enter(tracee, -EINVAL);
++
++		if (size > 0) {
++			if (is_16bit) {
++				uint16_t tmp[FAKE_ID0_MAX_GROUPS];
++				if (read_data(tracee, tmp, list, size * sizeof(uint16_t)) < 0)
++					return answer_at_enter(tracee, -EFAULT);
++				for (size_t i = 0; i < size; i++)
++					config->groups[i] = tmp[i];
++			} else {
++				uint32_t tmp[FAKE_ID0_MAX_GROUPS];
++				if (read_data(tracee, tmp, list, size * sizeof(uint32_t)) < 0)
++					return answer_at_enter(tracee, -EFAULT);
++				for (size_t i = 0; i < size; i++)
++					config->groups[i] = tmp[i];
++			}
++		}
++		config->ngroups = size;
++		return answer_at_enter(tracee, 0);
++	}
++#endif
++
+ 	case PR_getgroups:
+ 	case PR_getgroups32:
+-		/* TODO */
+ #ifdef USERLAND
+-	/* TODO: need to actually emulate these */
+-	//On Android, the system is returning gids that our rootfs knows nothing about
+-	//which is generating errors
+-	set_sysnum(tracee, PR_void);
+-	return 0;
++		set_sysnum(tracee, PR_void);
++		return 0;
++#else
++	{
++		int size = (int) peek_reg(tracee, ORIGINAL, SYSARG_1);
++		word_t list = peek_reg(tracee, ORIGINAL, SYSARG_2);
++		bool is_16bit = (sysnum == PR_getgroups) && is_32on64_mode(tracee);
++
++		if (size == 0)
++			return answer_at_enter(tracee, config->ngroups);
++		if (size < 0 || (size_t) size < config->ngroups)
++			return answer_at_enter(tracee, -EINVAL);
++
++		if (config->ngroups > 0) {
++			if (is_16bit) {
++				uint16_t tmp[FAKE_ID0_MAX_GROUPS];
++				for (size_t i = 0; i < config->ngroups; i++)
++					tmp[i] = (uint16_t) config->groups[i];
++				if (write_data(tracee, list, tmp, config->ngroups * sizeof(uint16_t)) < 0)
++					return answer_at_enter(tracee, -EFAULT);
++			} else {
++				uint32_t tmp[FAKE_ID0_MAX_GROUPS];
++				for (size_t i = 0; i < config->ngroups; i++)
++					tmp[i] = (uint32_t) config->groups[i];
++				if (write_data(tracee, list, tmp, config->ngroups * sizeof(uint32_t)) < 0)
++					return answer_at_enter(tracee, -EFAULT);
++			}
++		}
++		return answer_at_enter(tracee, config->ngroups);
++	}
+ #endif
+
+ 	default:
+@@ -1157,31 +1318,100 @@ static int handle_sysexit_end(Tracee *tracee, Config *config)
+
+ 	case PR_setdomainname:
+ 	case PR_sethostname:
++	case PR_capset:
+ #ifndef USERLAND
+-	case PR_setgroups:
+-	case PR_setgroups32:
++	case PR_chmod:
++	case PR_fchmod:
++	case PR_fchmodat:
++	case PR_fchmodat2:
+ #endif
++		return handle_perm_err_exit_end(tracee, config, false);
++
+ 	case PR_mknod:
+ 	case PR_mknodat:
+-	case PR_capset:
++		(void) handle_perm_err_exit_end(tracee, config, false);
+ #ifndef USERLAND
+-	case PR_chmod:
++		if (config->pending_create) {
++			config->pending_create = false;
++			if ((int) peek_reg(tracee, CURRENT, SYSARG_RESULT) == 0) {
++				char host_path[PATH_MAX];
++				struct stat st;
++				Reg path_reg = (sysnum == PR_mknodat) ? SYSARG_2 : SYSARG_1;
++				if (read_path(tracee, host_path, peek_reg(tracee, MODIFIED, path_reg)) >= 0
++				    && lstat(host_path, &st) == 0
++				    && (st.st_uid == get_host_uid() || st.st_gid == get_host_gid()))
++					owner_db_set(st.st_dev, st.st_ino, config->fsuid, config->fsgid);
++			}
++		}
+ #endif
++		return 0;
++
+ 	case PR_chown:
+-#ifndef USERLAND
+-	case PR_fchmod:
+-#endif
+ 	case PR_fchown:
+ 	case PR_lchown:
+ 	case PR_chown32:
+ 	case PR_fchown32:
+ 	case PR_lchown32:
++	case PR_fchownat:
++		(void) handle_perm_err_exit_end(tracee, config, false);
+ #ifndef USERLAND
+-	case PR_fchmodat:
+-	case PR_fchmodat2:
++		return handle_chown_exit_end(tracee, config, sysnum);
++#else
++		return 0;
++#endif
++
++#ifndef USERLAND
++	case PR_open:
++	case PR_openat:
++	case PR_openat2:
++	case PR_creat:
++		if (config->pending_create) {
++			config->pending_create = false;
++			int fd = (int) peek_reg(tracee, CURRENT, SYSARG_RESULT);
++			if (fd >= 0) {
++				char link_path[64];
++				struct stat st;
++				snprintf(link_path, sizeof(link_path), "/proc/%d/fd/%d", tracee->pid, fd);
++				if (stat(link_path, &st) == 0
++				    && (st.st_uid == get_host_uid() || st.st_gid == get_host_gid()))
++					owner_db_set(st.st_dev, st.st_ino, config->fsuid, config->fsgid);
++			}
++		}
++		return 0;
++
++	case PR_mkdir:
++	case PR_mkdirat:
++	case PR_symlink:
++	case PR_symlinkat:
++		if (config->pending_create) {
++			config->pending_create = false;
++			if ((int) peek_reg(tracee, CURRENT, SYSARG_RESULT) == 0) {
++				char host_path[PATH_MAX];
++				struct stat st;
++				Reg path_reg = (sysnum == PR_mkdir) ? SYSARG_1
++					     : (sysnum == PR_symlinkat) ? SYSARG_3
++					     : SYSARG_2;
++				if (read_path(tracee, host_path, peek_reg(tracee, MODIFIED, path_reg)) >= 0
++				    && lstat(host_path, &st) == 0
++				    && (st.st_uid == get_host_uid() || st.st_gid == get_host_gid()))
++					owner_db_set(st.st_dev, st.st_ino, config->fsuid, config->fsgid);
++			}
++		}
++		return 0;
++
++	case PR_unlink:
++	case PR_unlinkat:
++	case PR_rmdir:
++	case PR_rename:
++	case PR_renameat:
++	case PR_renameat2:
++		if (config->has_pending_unlink) {
++			config->has_pending_unlink = false;
++			if ((int) peek_reg(tracee, CURRENT, SYSARG_RESULT) == 0)
++				owner_db_del(config->pending_unlink_dev, config->pending_unlink_ino);
++		}
++		return 0;
+ #endif
+-	case PR_fchownat:
+-		return handle_perm_err_exit_end(tracee, config, false);
+
+ #ifdef USERLAND
+ 	case PR_chmod:
+@@ -1370,15 +1500,26 @@ static int handle_sysexit_start(Tracee *tracee, Config *config) {
+ 		return 0; /* Not fatal.  */
+
+ 	if ((mode.st_mode & S_ISUID) != 0) {
+-		config->euid = 0;
+-		config->suid = 0;
++		uid_t suid = 0;
++#ifndef USERLAND
++		(void) owner_db_get(mode.st_dev, mode.st_ino, &suid, NULL);
++#endif
++		config->euid  = suid;
++		config->suid  = suid;
++		config->fsuid = suid;
+ 		/* Setuid-root binary gives the process fake CAP_SETUID. */
+-		config->caps_active = true;
++		if (suid == 0)
++			config->caps_active = true;
+ 	}
+
+ 	if ((mode.st_mode & S_ISGID) != 0) {
+-		config->egid = 0;
+-		config->sgid = 0;
++		gid_t sgid = 0;
++#ifndef USERLAND
++		(void) owner_db_get(mode.st_dev, mode.st_ino, NULL, &sgid);
++#endif
++		config->egid  = sgid;
++		config->sgid  = sgid;
++		config->fsgid = sgid;
+ 	}
+
+ 	return 0;
+@@ -1433,6 +1674,12 @@ int fake_id0_callback(Extension *extension, ExtensionEvent event, intptr_t data1
+ 			config->umask = 022;
+ #ifdef USERLAND
+ 		config->pending_path = NULL;
++#else
++		config->ngroups = 1;
++		config->groups[0] = gid;
++		config->pending_create = false;
++		config->has_pending_unlink = false;
++		owner_db_init();
+ #endif
+
+ 		extension->filtered_sysnums = filtered_sysnums;
+@@ -1464,6 +1609,9 @@ int fake_id0_callback(Extension *extension, ExtensionEvent event, intptr_t data1
+ #ifdef USERLAND
+ 		/* This one belongs to the parent's current syscall.  */
+ 		((Config *) extension->config)->pending_path = NULL;
++#else
++		((Config *) extension->config)->pending_create = false;
++		((Config *) extension->config)->has_pending_unlink = false;
+ #endif
+ 		return 0;
+ 	}
+diff --git a/src/extension/fake_id0/owner_db.c b/src/extension/fake_id0/owner_db.c
+new file mode 100644
+index 0000000..348d305
+--- /dev/null
++++ b/src/extension/fake_id0/owner_db.c
+@@ -0,0 +1,243 @@
++#include <fcntl.h>
++#include <limits.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/file.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++#include "extension/fake_id0/owner_db.h"
++
++#define OWNER_DB_MAGIC     0x504F4442U /* "PODB" */
++#define OWNER_DB_VERSION   1U
++#define OWNER_DB_CAPACITY  (1U << 19)  /* 524,288 slots (~8 MiB sparse) */
++#define OWNER_DB_MAX_PROBE 128U
++#define OWNER_DB_EMPTY     0ULL
++#define OWNER_DB_TOMBSTONE UINT64_MAX
++
++typedef struct {
++	uint32_t magic;
++	uint32_t version;
++	uint32_t capacity;
++	uint32_t reserved;
++} OwnerDbHeader;
++
++typedef struct {
++	uint64_t key;
++	uint64_t ug; /* low 32 bits = uid, high 32 bits = gid */
++} OwnerDbSlot;
++
++static int owner_db_fd = -1;
++static OwnerDbSlot *owner_db_slots = NULL;
++static uint32_t owner_db_mask = 0;
++static bool owner_db_initialized = false;
++
++static inline uint64_t make_key(dev_t dev, ino_t ino)
++{
++	uint64_t k = (((uint64_t) dev & 0xFFFFULL) << 48)
++		   | ((uint64_t) ino & 0xFFFFFFFFFFFFULL);
++	if (k == OWNER_DB_EMPTY || k == OWNER_DB_TOMBSTONE)
++		k ^= 1ULL;
++	return k;
++}
++
++static inline uint32_t hash_key(uint64_t k)
++{
++	k ^= k >> 30;
++	k *= 0xbf58476d1ce4e5b9ULL;
++	k ^= k >> 27;
++	k *= 0x94d049bb133111ebULL;
++	k ^= k >> 31;
++	return (uint32_t) k;
++}
++
++void owner_db_init(void)
++{
++	const char *db_path;
++	char fallback_path[PATH_MAX];
++	struct stat st;
++	OwnerDbHeader hdr;
++	size_t total_size;
++	void *mapped;
++	int fd;
++
++	if (owner_db_initialized)
++		return;
++	owner_db_initialized = true;
++
++	db_path = getenv("PROOT_OWNER_DB");
++	if (db_path == NULL || db_path[0] == '\0') {
++		const char *tmp_dir = getenv("PROOT_TMP_DIR");
++		if (tmp_dir == NULL || tmp_dir[0] == '\0')
++			return;
++		if (snprintf(fallback_path, sizeof(fallback_path),
++			     "%s/proot-owners.db", tmp_dir) >= (int) sizeof(fallback_path))
++			return;
++		db_path = fallback_path;
++	}
++
++	fd = open(db_path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
++	if (fd < 0)
++		return;
++
++	if (flock(fd, LOCK_EX) < 0) {
++		close(fd);
++		return;
++	}
++
++	total_size = sizeof(OwnerDbHeader) + (size_t) OWNER_DB_CAPACITY * sizeof(OwnerDbSlot);
++
++	bool valid = false;
++	if (fstat(fd, &st) == 0 && (size_t) st.st_size >= sizeof(OwnerDbHeader)) {
++		if (pread(fd, &hdr, sizeof(hdr), 0) == (ssize_t) sizeof(hdr)
++		    && hdr.magic == OWNER_DB_MAGIC
++		    && hdr.version == OWNER_DB_VERSION
++		    && hdr.capacity > 0
++		    && (hdr.capacity & (hdr.capacity - 1)) == 0
++		    && (size_t) st.st_size == sizeof(OwnerDbHeader) + (size_t) hdr.capacity * sizeof(OwnerDbSlot)) {
++			total_size = (size_t) st.st_size;
++			valid = true;
++		}
++	}
++
++	if (!valid) {
++		hdr.magic = OWNER_DB_MAGIC;
++		hdr.version = OWNER_DB_VERSION;
++		hdr.capacity = OWNER_DB_CAPACITY;
++		hdr.reserved = 0;
++		if (ftruncate(fd, 0) < 0
++		    || ftruncate(fd, (off_t) total_size) < 0
++		    || pwrite(fd, &hdr, sizeof(hdr), 0) != (ssize_t) sizeof(hdr)) {
++			flock(fd, LOCK_UN);
++			close(fd);
++			return;
++		}
++	}
++
++	mapped = mmap(NULL, total_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++	flock(fd, LOCK_UN);
++
++	if (mapped == MAP_FAILED) {
++		close(fd);
++		return;
++	}
++
++	owner_db_fd = fd;
++	owner_db_slots = (OwnerDbSlot *) ((char *) mapped + sizeof(OwnerDbHeader));
++	owner_db_mask = hdr.capacity - 1;
++}
++
++bool owner_db_is_ready(void)
++{
++	return owner_db_slots != NULL;
++}
++
++bool owner_db_get(dev_t dev, ino_t ino, uid_t *uid, gid_t *gid)
++{
++	uint64_t key;
++	uint32_t idx;
++	uint32_t i;
++
++	if (owner_db_slots == NULL)
++		return false;
++
++	key = make_key(dev, ino);
++	idx = hash_key(key) & owner_db_mask;
++
++	for (i = 0; i < OWNER_DB_MAX_PROBE; i++) {
++		OwnerDbSlot *slot = &owner_db_slots[(idx + i) & owner_db_mask];
++		uint64_t k = __atomic_load_n(&slot->key, __ATOMIC_ACQUIRE);
++		if (k == key) {
++			uint64_t ug = __atomic_load_n(&slot->ug, __ATOMIC_ACQUIRE);
++			if (uid != NULL)
++				*uid = (uid_t) (ug & 0xFFFFFFFFULL);
++			if (gid != NULL)
++				*gid = (gid_t) (ug >> 32);
++			return true;
++		}
++		if (k == OWNER_DB_EMPTY)
++			return false;
++	}
++
++	return false;
++}
++
++void owner_db_set(dev_t dev, ino_t ino, uid_t uid, gid_t gid)
++{
++	uint64_t key;
++	uint64_t ug;
++	uint32_t idx;
++	uint32_t i;
++	OwnerDbSlot *first_tombstone = NULL;
++
++	if (owner_db_slots == NULL)
++		return;
++
++	key = make_key(dev, ino);
++	ug = ((uint64_t) (uint32_t) gid << 32) | (uint64_t) (uint32_t) uid;
++	idx = hash_key(key) & owner_db_mask;
++
++	if (flock(owner_db_fd, LOCK_EX) < 0)
++		return;
++
++	for (i = 0; i < OWNER_DB_MAX_PROBE; i++) {
++		OwnerDbSlot *slot = &owner_db_slots[(idx + i) & owner_db_mask];
++		uint64_t k = __atomic_load_n(&slot->key, __ATOMIC_RELAXED);
++		if (k == key) {
++			__atomic_store_n(&slot->ug, ug, __ATOMIC_RELEASE);
++			flock(owner_db_fd, LOCK_UN);
++			return;
++		}
++		if (k == OWNER_DB_TOMBSTONE) {
++			if (first_tombstone == NULL)
++				first_tombstone = slot;
++			continue;
++		}
++		if (k == OWNER_DB_EMPTY) {
++			OwnerDbSlot *dst = first_tombstone != NULL ? first_tombstone : slot;
++			__atomic_store_n(&dst->ug, ug, __ATOMIC_RELAXED);
++			__atomic_store_n(&dst->key, key, __ATOMIC_RELEASE);
++			flock(owner_db_fd, LOCK_UN);
++			return;
++		}
++	}
++
++	if (first_tombstone != NULL) {
++		__atomic_store_n(&first_tombstone->ug, ug, __ATOMIC_RELAXED);
++		__atomic_store_n(&first_tombstone->key, key, __ATOMIC_RELEASE);
++	}
++
++	flock(owner_db_fd, LOCK_UN);
++}
++
++void owner_db_del(dev_t dev, ino_t ino)
++{
++	uint64_t key;
++	uint32_t idx;
++	uint32_t i;
++
++	if (owner_db_slots == NULL)
++		return;
++
++	key = make_key(dev, ino);
++	idx = hash_key(key) & owner_db_mask;
++
++	if (flock(owner_db_fd, LOCK_EX) < 0)
++		return;
++
++	for (i = 0; i < OWNER_DB_MAX_PROBE; i++) {
++		OwnerDbSlot *slot = &owner_db_slots[(idx + i) & owner_db_mask];
++		uint64_t k = __atomic_load_n(&slot->key, __ATOMIC_RELAXED);
++		if (k == key) {
++			__atomic_store_n(&slot->key, OWNER_DB_TOMBSTONE, __ATOMIC_RELEASE);
++			break;
++		}
++		if (k == OWNER_DB_EMPTY)
++			break;
++	}
++
++	flock(owner_db_fd, LOCK_UN);
++}
+diff --git a/src/extension/fake_id0/owner_db.h b/src/extension/fake_id0/owner_db.h
+new file mode 100644
+index 0000000..962a907
+--- /dev/null
++++ b/src/extension/fake_id0/owner_db.h
+@@ -0,0 +1,13 @@
++#ifndef FAKE_ID0_OWNER_DB_H
++#define FAKE_ID0_OWNER_DB_H
++
++#include <stdbool.h>
++#include <sys/types.h>
++
++void owner_db_init(void);
++bool owner_db_is_ready(void);
++bool owner_db_get(dev_t dev, ino_t ino, uid_t *uid, gid_t *gid);
++void owner_db_set(dev_t dev, ino_t ino, uid_t uid, gid_t gid);
++void owner_db_del(dev_t dev, ino_t ino);
++
++#endif /* FAKE_ID0_OWNER_DB_H */
+diff --git a/src/extension/fake_id0/stat.c b/src/extension/fake_id0/stat.c
+index 18f95ff..69f3ff2 100644
+--- a/src/extension/fake_id0/stat.c
++++ b/src/extension/fake_id0/stat.c
+@@ -1,6 +1,8 @@
+ #include <linux/limits.h>
+ #include <fcntl.h>       /* AT_EMPTY_PATH, */
+ #include <string.h>      /* strcpy(3), */
++#include <sys/stat.h>    /* lstat(2), struct stat */
++#include <sys/sysmacros.h> /* makedev(3), */
+ #include <sys/types.h>   /* uid_t, gid_t, get*id(2), */
+ #include <unistd.h>	  /* get*id(2),  */
+ #include <assert.h>	  /* assert(3), */
+@@ -12,6 +14,7 @@
+ #include "syscall/seccomp.h"
+ #include "extension/fake_id0/stat.h"
+ #include "extension/fake_id0/helper_functions.h"
++#include "extension/fake_id0/owner_db.h"
+ #include "tracee/statx.h"
+
+ /**
+@@ -52,19 +55,41 @@ void override_stat_owner(Tracee *tracee, const Config *config, word_t address)
+ 	override_uid = (ids[0] == get_host_uid());
+ 	override_gid = (ids[1] == get_host_gid());
+
++	if (!override_uid && !override_gid)
++		return;
++
++	uid_t out_uid = config->fsuid;
++	gid_t out_gid = config->fsgid;
++
++#ifndef USERLAND
++	if (owner_db_is_ready() && !is_32on64_mode(tracee)) {
++		_Static_assert(offsetof(struct stat, st_dev) == 0, "st_dev offset");
++		_Static_assert(offsetof(struct stat, st_ino) == sizeof(uint64_t), "st_ino offset");
++		_Static_assert(sizeof(((struct stat *) 0)->st_dev) == sizeof(uint64_t), "st_dev size");
++		_Static_assert(sizeof(((struct stat *) 0)->st_ino) == sizeof(uint64_t), "st_ino size");
++		/* Untagged files in the rootfs default to root:root (0:0); non-root
++		 * ownership is tracked explicitly in owner_db on create/chown. */
++		out_uid = 0;
++		out_gid = 0;
++		uint64_t dev_ino[2];
++		if (read_data(tracee, dev_ino, address, sizeof(dev_ino)) == 0)
++			(void) owner_db_get((dev_t) dev_ino[0], (ino_t) dev_ino[1], &out_uid, &out_gid);
++	}
++#endif
++
+ 	if (   override_uid && override_gid
+ 	    && gid_offset == uid_offset + (off_t) sizeof(uint32_t)) {
+-		ids[0] = config->suid;
+-		ids[1] = config->sgid;
++		ids[0] = out_uid;
++		ids[1] = out_gid;
+ 		(void) write_data(tracee, address + uid_offset, ids, sizeof(ids));
+ 		return;
+ 	}
+
+ 	if (override_uid)
+-		poke_uint32(tracee, address + uid_offset, config->suid);
++		poke_uint32(tracee, address + uid_offset, out_uid);
+
+ 	if (override_gid)
+-		poke_uint32(tracee, address + gid_offset, config->sgid);
++		poke_uint32(tracee, address + gid_offset, out_gid);
+ }
+
+ #ifndef USERLAND
+@@ -204,17 +229,39 @@ int fake_id0_handle_statx_syscall(Tracee *tracee, Config *config, uintptr_t stat
+ #else
+ 	(void) tracee;
+ #endif
+-	if (state->statx_buf.stx_mask & STATX_UID) {
+-		if (state->statx_buf.stx_uid == get_host_uid()) {
+-			state->statx_buf.stx_uid = config->suid;
+-			state->updated_stats = true;
++	bool override_uid = (state->statx_buf.stx_mask & STATX_UID)
++			 && (state->statx_buf.stx_uid == get_host_uid());
++	bool override_gid = (state->statx_buf.stx_mask & STATX_GID)
++			 && (state->statx_buf.stx_gid == get_host_gid());
++	if (!override_uid && !override_gid)
++		return 0;
++
++	uid_t out_uid = config->fsuid;
++	gid_t out_gid = config->fsgid;
++
++#ifndef USERLAND
++	if (owner_db_is_ready()) {
++		out_uid = 0;
++		out_gid = 0;
++		if ((state->statx_buf.stx_mask & STATX_INO) != 0) {
++			dev_t dev = makedev(state->statx_buf.stx_dev_major,
++					    state->statx_buf.stx_dev_minor);
++			(void) owner_db_get(dev, (ino_t) state->statx_buf.stx_ino, &out_uid, &out_gid);
++		} else if (state->host_path[0] != '\0') {
++			struct stat st;
++			if (lstat(state->host_path, &st) == 0)
++				(void) owner_db_get(st.st_dev, st.st_ino, &out_uid, &out_gid);
+ 		}
+ 	}
+-	if (state->statx_buf.stx_mask & STATX_GID) {
+-		if (state->statx_buf.stx_gid == get_host_gid()) {
+-			state->statx_buf.stx_gid = config->sgid;
+-			state->updated_stats = true;
+-		}
++#endif
++
++	if (override_uid) {
++		state->statx_buf.stx_uid = out_uid;
++		state->updated_stats = true;
++	}
++	if (override_gid) {
++		state->statx_buf.stx_gid = out_gid;
++		state->updated_stats = true;
+ 	}
+ 	return 0;
+ }
+diff --git a/src/loader/loader-info.awk b/src/loader/loader-info.awk
+index 578c843..1096900 100644
+--- a/src/loader/loader-info.awk
++++ b/src/loader/loader-info.awk
+@@ -1,6 +1,16 @@
+ # Note: This file is included only for targets which have pokedata workaround
+-/\ypokedata_workaround\y/{pokedata_workaround=strtonum("0x" $2)}
+-/\y_start\y/{start=strtonum("0x" $2)}
++function hex2dec(h,    i, c, v, digits) {
++	digits = "0123456789abcdef"
++	h = tolower(h)
++	v = 0
++	for (i = 1; i <= length(h); i++) {
++		c = index(digits, substr(h, i, 1)) - 1
++		if (c >= 0) v = v * 16 + c
++	}
++	return v
++}
++$NF == "pokedata_workaround" { pokedata_workaround = hex2dec($2) }
++$NF == "_start"              { start = hex2dec($2) }
+ END {
+ 	print "#include <unistd.h>"
+ 	print "const ssize_t offset_to_pokedata_workaround=" (pokedata_workaround-start) ";"
+diff --git a/src/tracee/statx.c b/src/tracee/statx.c
+index 3ddc6bb..ddb0f4c 100644
+--- a/src/tracee/statx.c
++++ b/src/tracee/statx.c
+@@ -151,6 +151,8 @@ int handle_statx_syscall(Tracee *tracee, bool from_sigsys) {
+ 			state.statx_buf.stx_btime.tv_sec = stat_buf.st_ctim.tv_sec;
+ 			state.statx_buf.stx_btime.tv_nsec = stat_buf.st_ctim.tv_nsec;
+ 		}
++		state.statx_buf.stx_dev_major = major(stat_buf.st_dev);
++		state.statx_buf.stx_dev_minor = minor(stat_buf.st_dev);
+ 		state.statx_buf.stx_rdev_major = major(stat_buf.st_rdev);
+ 		state.statx_buf.stx_rdev_minor = minor(stat_buf.st_rdev);
+ 		state.updated_stats = true;

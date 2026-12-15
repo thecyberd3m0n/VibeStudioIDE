@@ -133,9 +133,10 @@ def fetchProotBootstrap = tasks.register('fetchProotBootstrap', Exec) {
     commandLine 'bash', 'fetch_bootstrap.sh', prootArch
     inputs.file rootProject.file('bootstrap-checksums.properties')
     inputs.file rootProject.file('fetch_bootstrap.sh')
+    inputs.files(rootProject.fileTree('tools/proot-patches') { include '*.patch' })
     inputs.property('prootArch', prootArch)
     outputs.files(prootAbis.collectMany { abi ->
-        ['libproot.so', 'libprootloader.so', 'libtalloc.so', 'libandroid-shmem.so'].collect {
+        ['libproot.so', 'libprootloader.so', 'libtalloc.so'].collect {
             file("src/main/jniLibs/${abi}/${it}")
         }
     })

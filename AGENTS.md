@@ -139,3 +139,12 @@ Full details: `docs/DEVELOPMENT_TERMUX.md` section "Android Tooling Workflow". S
 5. Diagnose: `android_logcat` for the tested app's logs; `android_force_stop` to close it before a clean relaunch.
 6. Fix the code, rebuild, reinstall, force-stop, relaunch and re-verify. Repeat until the behavior is correct.
 7. Do not loop re-reading the same files or stale terminal buffers; if the result is unchanged, change approach.
+
+---
+
+## 📦 Debian Rootfs & Android Bootstrap Maintenance Rules
+
+1. **Never ship cached APT package lists inside `.rfs` archives**: `bookworm-security` `InRelease` expires ~7 days after signing. `tools/build-rootfs.sh` MUST run `apt-get clean` and clear `/var/lib/apt/lists/*` (preserving `/var/lib/apt/lists/partial`) before packing `.rfs`. CI verification runs `apt-get update` only inside its temporary `v/` dir.
+2. **Use HTTPS for all Debian and third-party APT repositories**: `ca-certificates` must be installed before configuring sources, and all URLs in `/etc/apt/sources.list` and `/etc/apt/sources.list.d/*.list` must use `https://`.
+3. **Do not hardcode default `SNAPSHOT` timestamps**: Empty `SNAPSHOT` must pull from live mirrors. Never disable `Acquire::Check-Valid-Until` globally in `/etc/apt/apt.conf.d/`.
+4. **Android Runtime / Migration Pre-Flight Cleanup**: Clear stale `<rootfs>/var/lib/apt/lists/` entries (excluding `partial` and `lock`) after rootfs extraction and before running migrations.

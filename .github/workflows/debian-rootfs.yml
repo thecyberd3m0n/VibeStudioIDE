@@ -45,13 +45,27 @@ jobs:
 
       - name: Verify (git + ssh + apt present)
         run: |
+          set -euo pipefail
+          # Invariant 1: verify no cached APT list files are shipped inside .rfs
+          if tar -tzf "out/debian-rootfs-${{ matrix.arch }}.rfs" | grep -E 'var/lib/apt/lists/.+_(InRelease|Release|Packages)'; then
+            echo "ERROR: Cached APT lists found inside .rfs archive" >&2
+            exit 1
+          fi
           mkdir v && sudo tar -xzf "out/debian-rootfs-${{ matrix.arch }}.rfs" -C v
+          # Invariant 2: verify no plain http:// Debian repository URLs remain
+          if grep -RE 'http://(deb|security)\.debian\.org' v/etc/apt/sources.list v/etc/apt/sources.list.d/; then
+            echo "ERROR: Plain HTTP Debian APT source found" >&2
+            exit 1
+          fi
           sudo mount --bind /dev v/dev
           sudo mount -t proc proc v/proc
           sudo chroot v git --version
           for r in nodesource adoptium microsoft; do
             test -s v/etc/apt/keyrings/$r.gpg && test -s v/etc/apt/sources.list.d/$r.list
           done
+          # Refresh lists only inside temporary verification dir v/ (never packed back into .rfs)
+          sudo cp /etc/resolv.conf v/etc/resolv.conf
+          sudo chroot v apt-get update
           sudo chroot v apt-cache policy nodejs temurin-21-jdk dotnet-sdk-10.0 | grep -E "^[a-z]|Candidate"
           sudo chroot v ssh -V
           sudo chroot v ssh-keygen -? 2>&1 | head -1 || true
