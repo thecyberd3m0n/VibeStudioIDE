@@ -350,6 +350,24 @@ public class EnvironmentInstaller {
 
         migrate();
         mDbHelper.setEnvInitialized(true);
+        releaseRootfsPack(ctx);
+    }
+
+    /** Removes the on-demand PAD pack and fallback cache once rootfs is extracted so Play updates stay small. */
+    public static void releaseRootfsPack(Context ctx) {
+        Context appCtx = ctx.getApplicationContext();
+        try {
+            AssetPackManager mgr = AssetPackManagerFactory.getInstance(appCtx);
+            if (mgr.getPackLocation(ROOTFS_ASSET_PACK) != null) {
+                mgr.removePack(ROOTFS_ASSET_PACK);
+            }
+        } catch (Throwable ignored) {}
+        File cacheDir = new File(appCtx.getFilesDir(), "rootfs-cache");
+        File[] cached = cacheDir.listFiles();
+        if (cached != null) {
+            for (File f : cached) f.delete();
+        }
+        cacheDir.delete();
     }
 
     /** Scripts assets/migrations/NNN-name.sh with NNN above the last applied number (setting "rootfs_migration"). */
@@ -391,5 +409,6 @@ public class EnvironmentInstaller {
             if (rc != 0) throw new IllegalStateException("Migration " + f + " failed, exit=" + rc);
             mDbHelper.setSetting("rootfs_migration", String.valueOf(Integer.parseInt(f.substring(0, 3))));
         }
+        releaseRootfsPack(ctx);
     }
 }

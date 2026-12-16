@@ -121,6 +121,7 @@ public class OnboardingActivity extends Activity {
 
             if (mDbHelper.isEnvInitialized()) {
                 if (new File(getFilesDir(), "debian-fs/usr/bin/bash").exists()) {
+                    new Thread(() -> com.vibestudio.app.env.EnvironmentInstaller.releaseRootfsPack(getApplicationContext())).start();
                     boolean pending = false;
                     try {
                         pending = new com.vibestudio.app.env.EnvironmentInstaller(getApplicationContext(), mDbHelper, null).hasPendingMigrations();
