@@ -58,6 +58,12 @@
     <string name="onboarding_env_installed">Debian Linux environment installed!</string>
     <string name="onboarding_install_error">Installation error: %1$s</string>
 
+    <!-- Migration -->
+    <string name="migration_status_updating">Updating Linux environment</string>
+    <string name="migration_status_completed">Linux environment updated</string>
+    <string name="migration_status_failed">Update failed: %1$s</string>
+    <string name="migration_pty_footer_left">MIGRATION OUTPUT</string>
+
     <!-- Onboarding: Step 3 (Version Control / Git & SSH) -->
     <string name="onboarding_step3_eyebrow">03 / VERSION CONTROL</string>
     <string name="onboarding_step3_headline">Configure your\nGit &amp; SSH</string>

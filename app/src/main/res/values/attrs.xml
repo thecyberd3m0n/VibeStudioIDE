@@ -33,4 +33,10 @@
             <enum name="small" value="0" />
         </attr>
     </declare-styleable>
+
+    <declare-styleable name="VibeTerminalLogView">
+        <attr name="vibeTerminalTitle" format="string" />
+        <attr name="vibeFooterLeft" format="string" />
+        <attr name="vibeFooterRight" format="string" />
+    </declare-styleable>
 </resources>

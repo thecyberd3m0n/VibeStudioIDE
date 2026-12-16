@@ -7,6 +7,7 @@ import com.vibestudio.app.fragments.*;
 import com.vibestudio.app.git.GitManager;
 import com.vibestudio.app.ui.VibeButton;
 import com.vibestudio.app.ui.VibeCheckBox;
+import com.vibestudio.app.ui.VibeTerminalLogView;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -82,11 +83,6 @@ public class OnboardingActivity extends Activity {
     private boolean mIsInstalling = false;
     private boolean mIsInstalled = false;
     private boolean mInstallFailed = false;
-    private long mInstallStartMs = 0L;
-    private final SpannableStringBuilder mInstallLogBuilder = new SpannableStringBuilder();
-    private int mLastLogLineStart = -1;
-    private int mLastLogLineEnd = -1;
-    private boolean mLastLogLineIsError = false;
 
     private View mStep1Layout;
     private View mStep2Layout;
@@ -97,11 +93,9 @@ public class OnboardingActivity extends Activity {
     private View mBtnSkipStep3;
     private VibeCheckBox mCheckboxTos;
     private ObjectAnimator mStep1CursorAnimator;
-    private ObjectAnimator mStep2CursorAnimator;
     private View mStatusBadgeContainer;
     private View mStatusBadgeDot;
     private TextView mStatusBadgeText;
-    private View mStep2Cursor;
 
     private Button mBtnConfigGitUser;
     private TextView mTxtGitUserCredentials;
@@ -110,8 +104,7 @@ public class OnboardingActivity extends Activity {
     private TextView mTxtSshPublicKey;
 
     private TextView mStatusMessage;
-    private TextView mInstallLogText;
-    private ScrollView mInstallLogScroll;
+    private VibeTerminalLogView mInstallTerminalLog;
 
     private Handler mHandler;
     private DatabaseHelper mDbHelper;
@@ -178,17 +171,10 @@ public class OnboardingActivity extends Activity {
             }
 
             mStep1CursorAnimator = startCursorBlink(findViewById(R.id.onboarding_cursor));
-            mStep2Cursor = findViewById(R.id.step2_cursor);
-            mStep2CursorAnimator = startCursorBlink(mStep2Cursor);
 
             mStatusBadgeContainer = findViewById(R.id.status_badge_container);
             mStatusBadgeDot = findViewById(R.id.status_badge_dot);
             mStatusBadgeText = findViewById(R.id.status_badge_text);
-
-            View btnCopyLogs = findViewById(R.id.btn_copy_logs);
-            if (btnCopyLogs != null) {
-                btnCopyLogs.setOnClickListener(v -> copyInstallLogsToClipboard());
-            }
 
             mBtnStep2Action = findViewById(R.id.btn_step2_action);
             if (mBtnStep2Action != null) {
@@ -282,8 +268,7 @@ public class OnboardingActivity extends Activity {
             }
 
             mStatusMessage = findViewById(R.id.status_message);
-            mInstallLogText = findViewById(R.id.install_log_text);
-            mInstallLogScroll = findViewById(R.id.install_log_scroll);
+            mInstallTerminalLog = findViewById(R.id.install_terminal_log);
 
             updateStepUi();
         } catch (Throwable t) {
@@ -296,9 +281,6 @@ public class OnboardingActivity extends Activity {
     protected void onDestroy() {
         if (mStep1CursorAnimator != null) {
             mStep1CursorAnimator.cancel();
-        }
-        if (mStep2CursorAnimator != null) {
-            mStep2CursorAnimator.cancel();
         }
         super.onDestroy();
     }
@@ -325,17 +307,6 @@ public class OnboardingActivity extends Activity {
         animator.setRepeatCount(ValueAnimator.INFINITE);
         animator.start();
         return animator;
-    }
-
-    private void copyInstallLogsToClipboard() {
-        if (mInstallLogText == null) return;
-        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        if (cm != null) {
-            cm.setPrimaryClip(ClipData.newPlainText(
-                    getString(R.string.onboarding_logs_clip_label),
-                    mInstallLogText.getText()));
-            Toast.makeText(this, R.string.onboarding_logs_copied, Toast.LENGTH_SHORT).show();
-        }
     }
 
     private void showTermsOfServiceDialog() {
@@ -377,8 +348,9 @@ public class OnboardingActivity extends Activity {
 
         if (mCurrentStep == 2) {
             updateStatusBadge(mInstallFailed, mIsInstalled);
-            if (mStep2Cursor != null) {
-                mStep2Cursor.setVisibility(mIsInstalled || mInstallFailed ? View.GONE : View.VISIBLE);
+            if (mInstallTerminalLog != null) {
+                mInstallTerminalLog.setRunning(!mIsInstalled && !mInstallFailed);
+                mInstallTerminalLog.setError(mInstallFailed);
             }
             if (mBtnStep2Action != null) {
                 if (mIsInstalled) {
@@ -578,67 +550,9 @@ public class OnboardingActivity extends Activity {
     }
 
     private void appendLog(final String text) {
-        mHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                if (mInstallLogText == null) return;
-                if (mInstallStartMs == 0L) {
-                    mInstallStartMs = SystemClock.elapsedRealtime();
-                }
-                long elapsedSec = Math.max(0L, (SystemClock.elapsedRealtime() - mInstallStartMs) / 1000L);
-                String timestamp = String.format(Locale.US, "%02d:%02d  ", elapsedSec / 60L, elapsedSec % 60L);
-
-                // Dim the previous active line back to normal log text color
-                if (mLastLogLineStart >= 0 && mLastLogLineEnd <= mInstallLogBuilder.length() && !mLastLogLineIsError) {
-                    mInstallLogBuilder.setSpan(
-                            new ForegroundColorSpan(Color.parseColor("#D2D7E2")),
-                            mLastLogLineStart,
-                            mLastLogLineEnd,
-                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                }
-
-                if (mInstallLogBuilder.length() > 0) {
-                    mInstallLogBuilder.append('\n');
-                }
-                int tsStart = mInstallLogBuilder.length();
-                mInstallLogBuilder.append(timestamp);
-                mInstallLogBuilder.setSpan(
-                        new ForegroundColorSpan(Color.parseColor("#585F70")),
-                        tsStart,
-                        mInstallLogBuilder.length(),
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-
-                boolean isError = text != null && text.startsWith("[error]");
-                int msgStart = mInstallLogBuilder.length();
-                mInstallLogBuilder.append(text != null ? text : "");
-                int msgEnd = mInstallLogBuilder.length();
-                mInstallLogBuilder.setSpan(
-                        new ForegroundColorSpan(Color.parseColor(isError ? "#F87171" : "#34E5C0")),
-                        msgStart,
-                        msgEnd,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                int hangIndentPx = Math.round(mInstallLogText.getPaint().measureText(timestamp));
-                mInstallLogBuilder.setSpan(
-                        new LeadingMarginSpan.Standard(0, hangIndentPx),
-                        tsStart,
-                        msgEnd,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-
-                mLastLogLineStart = msgStart;
-                mLastLogLineEnd = msgEnd;
-                mLastLogLineIsError = isError;
-
-                mInstallLogText.setText(mInstallLogBuilder);
-                if (mInstallLogScroll != null) {
-                    mInstallLogScroll.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            mInstallLogScroll.fullScroll(View.FOCUS_DOWN);
-                        }
-                    });
-                }
-            }
-        });
+        if (mInstallTerminalLog != null) {
+            mInstallTerminalLog.appendLine(text);
+        }
     }
 
     private void setStatusMessage(final String message, final String colorHex) {
@@ -656,13 +570,8 @@ public class OnboardingActivity extends Activity {
     private void installTermux2ndStep() {
         mIsInstalling = true;
         mInstallFailed = false;
-        mInstallStartMs = SystemClock.elapsedRealtime();
-        mInstallLogBuilder.clear();
-        mLastLogLineStart = -1;
-        mLastLogLineEnd = -1;
-        mLastLogLineIsError = false;
-        if (mInstallLogText != null) {
-            mInstallLogText.setText("");
+        if (mInstallTerminalLog != null) {
+            mInstallTerminalLog.reset();
         }
         if (mStatusMessage != null) {
             mStatusMessage.setText(R.string.onboarding_step2_status_preparing);
