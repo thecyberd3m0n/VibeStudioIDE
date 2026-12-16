@@ -357,10 +357,7 @@ public class EnvironmentInstaller {
     public static void releaseRootfsPack(Context ctx) {
         Context appCtx = ctx.getApplicationContext();
         try {
-            AssetPackManager mgr = AssetPackManagerFactory.getInstance(appCtx);
-            if (mgr.getPackLocation(ROOTFS_ASSET_PACK) != null) {
-                mgr.removePack(ROOTFS_ASSET_PACK);
-            }
+            AssetPackManagerFactory.getInstance(appCtx).removePack(ROOTFS_ASSET_PACK);
         } catch (Throwable ignored) {}
         File cacheDir = new File(appCtx.getFilesDir(), "rootfs-cache");
         File[] cached = cacheDir.listFiles();
