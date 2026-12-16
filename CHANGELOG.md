@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.8]
+### Changed
+- **Release R8 Optimization & Resource Shrinking**: Enabled `minifyEnabled true` and `shrinkResources true` for release builds using `proguard-android-optimize.txt` (with targeted WorkManager/Room keep rules in `app/proguard-rules.pro`), raising DEX obfuscation to ~94% and shrinking the base `classes.dex` to ~2.3 MB.
+- **Redesigned `MigrationActivity` UI**: Updated the migration screen to reuse the onboarding `VibeTerminalLogView` and status badge styling.
+- **About Screen Origin Label**: Updated the About screen origin label to `Originated in EU/Poland`.
+
+### Fixed
+- **Oversized Play Store App Updates (~170 MB)**: Added `EnvironmentInstaller.releaseRootfsPack()` to call `AssetPackManager.removePack("debian_rootfs")` and clear `rootfs-cache` after rootfs extraction (and on launch for existing installs), freeing ~165 MB on disk and keeping subsequent Play Store app updates down to the base module (~3–4 MB).
+
 ## [0.4.7]
 ### Added
 - **Redesigned Agentic Chat UI**: Refreshed `ChatFragment` with the dark card layout (`fragment_chat.xml`), grouped tool activity timeline (`ToolActivityGroupView`), collapsible reasoning cards, updated changeset/send/stop/undo controls, and custom vector tool icons.
