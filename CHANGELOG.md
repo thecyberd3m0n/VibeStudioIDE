@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.7]
+### Added
+- **Redesigned Agentic Chat UI**: Refreshed `ChatFragment` with the dark card layout (`fragment_chat.xml`), grouped tool activity timeline (`ToolActivityGroupView`), collapsible reasoning cards, updated changeset/send/stop/undo controls, and custom vector tool icons.
+- **Rootfs Migration Framework (`MigrationActivity`)**: Added ordered, idempotent rootfs migrations (`assets/migrations/NNN-*.sh`) tracked via `rootfs_migration` so existing installs automatically receive Linux subsystem fixes on app upgrade without wiping `/home/dev`.
+- **Native Linux `proot` Emulation for PostgreSQL & Daemons**: Compiled patched `libproot.so` (`arm64-v8a` and `x86_64`) with persistent file ownership (`PROOT_OWNER_DB`), real supplementary group emulation (`setgroups`/`getgroups`), and `memfd_create`-backed SysV IPC (`--sysvipc`), alongside `001-postgres-support.sh` (`/usr/sbin/policy-rc.d`) so `sudo apt install postgresql`, `sudo service postgresql start`, and `sudo -u postgres psql` work out of the box with default SSL and peer authentication.
+- **Store Listing Feature Graphic**: Added `featureGraphic.png` to Fastlane Android metadata (`en-US`).
+
+### Changed
+- **Clean HTTPS Debian Rootfs Builds**: Updated `tools/build-rootfs.sh` and the rootfs CI workflow to use `https://` mirrors for all Debian repositories and strip cached `/var/lib/apt/lists/*` files before packing `.rfs` archives.
+
+### Fixed
+- **Expired `bookworm-security` `InRelease` APT Error on Fresh Installs & Upgrades**: Cleared stale `/var/lib/apt/lists/*` in `EnvironmentInstaller` before bootstrap/migrations and added `002-apt-https-sources.sh` to switch Debian APT sources to `https://` and run `sudo apt-get update` once per install/upgrade (failing onboarding cleanly if APT update returns non-zero).
+- **Agentic Chat Progress Bar**: Fixed progress indicator visibility and state synchronization in `ChatFragment`.
+
 ## [0.4.6]
 ### Added
 - **Reusable UI Design System Components**: Introduced `VibeButton` (primary teal CTA with icon & disabled state) and `VibeCheckBox` (`small` variant) in `com.vibestudio.app.ui`, along with shared brand header (`view_brand_header.xml`), Debian footer (`view_debian_footer.xml`), card surfaces, icon tiles, and crisp vector iconography.
