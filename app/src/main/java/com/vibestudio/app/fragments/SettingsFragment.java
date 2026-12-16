@@ -19,6 +19,7 @@ public class SettingsFragment extends Fragment {
     private TextView mBtnLogs;
     private TextView mBtnGit;
     private TextView mBtnAbout;
+    private TextView mBtnMcp;
 
     /** Sub-tab to show the next time Settings is created (set by Home shortcuts). */
     public static int sPendingSubTab = -1;
@@ -32,11 +33,13 @@ public class SettingsFragment extends Fragment {
         mBtnLogs = view.findViewById(R.id.btn_settings_logs);
         mBtnGit = view.findViewById(R.id.btn_settings_git);
         mBtnAbout = view.findViewById(R.id.btn_settings_about);
+        mBtnMcp = view.findViewById(R.id.btn_settings_mcp);
 
         if (mBtnModels != null) mBtnModels.setOnClickListener(v -> switchSubTab(0));
         if (mBtnLogs != null) mBtnLogs.setOnClickListener(v -> switchSubTab(1));
         if (mBtnGit != null) mBtnGit.setOnClickListener(v -> switchSubTab(2));
         if (mBtnAbout != null) mBtnAbout.setOnClickListener(v -> switchSubTab(3));
+        if (mBtnMcp != null) mBtnMcp.setOnClickListener(v -> switchSubTab(4));
 
         if (savedInstanceState == null) {
             int start = sPendingSubTab >= 0 ? sPendingSubTab : 0;
@@ -63,6 +66,10 @@ public class SettingsFragment extends Fragment {
             case 3:
                 selectedFragment = new AboutFragment();
                 setTabActive(mBtnAbout);
+                break;
+            case 4:
+                selectedFragment = new McpFragment();
+                setTabActive(mBtnMcp);
                 break;
             case 2:
             default:
@@ -96,6 +103,10 @@ public class SettingsFragment extends Fragment {
         if (mBtnAbout != null) {
             mBtnAbout.setBackgroundColor(inactiveBg);
             mBtnAbout.setTextColor(inactiveText);
+        }
+        if (mBtnMcp != null) {
+            mBtnMcp.setBackgroundColor(inactiveBg);
+            mBtnMcp.setTextColor(inactiveText);
         }
     }
 

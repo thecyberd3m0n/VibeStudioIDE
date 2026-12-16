@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -49,33 +48,122 @@ public class McpClientManager {
         private final String description;
         private final boolean isConnected;
         private final int priority;
+        private final String customStatus;
+        private final String customColor;
 
         public McpServerInfo(String name, String description, boolean isConnected, int priority) {
+            this(name, description, isConnected, priority, null, null);
+        }
+
+        public McpServerInfo(String name, String description, boolean isConnected, int priority,
+                             String customStatus, String customColor) {
             this.name = name;
             this.description = description;
             this.isConnected = isConnected;
             this.priority = priority;
+            this.customStatus = customStatus;
+            this.customColor = customColor;
         }
 
         public String getName() { return name; }
         public String getDescription() { return description; }
         public boolean isConnected() { return isConnected; }
         public int getPriority() { return priority; }
-        public String getStatus() { return isConnected ? "Status: Connected & Ready" : "Status: Disconnected"; }
-        public String getColor() { return isConnected ? "#4CAF50" : "#F44336"; }
+        public String getStatus() {
+            if (customStatus != null) return customStatus;
+            return isConnected ? "Status: Connected & Ready" : "Status: Disconnected";
+        }
+        public String getColor() {
+            if (customColor != null) return customColor;
+            return isConnected ? "#4CAF50" : "#F44336";
+        }
     }
 
-    private final Map<String, McpServer> mRegisteredServers = new LinkedHashMap<>();
+    private final Map<String, McpServer> mRegisteredServers = new ConcurrentHashMap<>();
+    private final Set<String> mBuiltInServerKeys = ConcurrentHashMap.newKeySet();
+    private final Set<String> mExternalServerKeys = ConcurrentHashMap.newKeySet();
     private final Set<String> mLoadedSkills = ConcurrentHashMap.newKeySet();
     private final Map<String, JSONObject> mCachedSchemas = new ConcurrentHashMap<>();
+    private final Object mExternalReloadLock = new Object();
+    private volatile String mLastExternalSignature = null;
     private String mWorkspacePath;
 
     public McpClientManager() {
-        registerServer(new FileMcpServer());
-        registerServer(new EditorMcpServer());
-        registerServer(new TerminalMcpServer());
-        registerServer(new BrowserMcpServer());
-        registerServer(new AutomatorMcpServer());
+        registerBuiltInServer(new FileMcpServer());
+        registerBuiltInServer(new EditorMcpServer());
+        registerBuiltInServer(new TerminalMcpServer());
+        registerBuiltInServer(new BrowserMcpServer());
+        registerBuiltInServer(new AutomatorMcpServer());
+    }
+
+    private void registerBuiltInServer(McpServer server) {
+        mBuiltInServerKeys.add(server.getName().toLowerCase());
+        registerServer(server);
+    }
+
+    /**
+     * Reloads external MCP servers from global and workspace {@code mcp.json} files when config files changed.
+     * Fast no-op when file timestamps/sizes are unchanged.
+     */
+    public boolean reloadExternalServers(Context context, String workspacePath) {
+        return reloadExternalServers(context, workspacePath, false);
+    }
+
+    public boolean reloadExternalServers(Context context, String workspacePath, boolean force) {
+        String signature = ExternalMcpConfig.computeSignature(context, workspacePath);
+        if (!force && signature.equals(mLastExternalSignature)) {
+            return false;
+        }
+        synchronized (mExternalReloadLock) {
+            if (!force && signature.equals(mLastExternalSignature)) {
+                return false;
+            }
+            for (String key : new ArrayList<>(mExternalServerKeys)) {
+                McpServer old = mRegisteredServers.remove(key);
+                if (old != null) {
+                    try { old.stopServer(); } catch (Exception ignored) {}
+                }
+                mLoadedSkills.remove(key);
+                mCachedSchemas.remove(key);
+                mExternalServerKeys.remove(key);
+            }
+
+            List<ExternalMcpConfig> configs = ExternalMcpConfig.loadAll(context, workspacePath);
+            for (ExternalMcpConfig cfg : configs) {
+                String key = cfg.getName().toLowerCase();
+                if (mBuiltInServerKeys.contains(key)) {
+                    LogViewerService.getInstance().w(TAG, "Ignoring external MCP server '" + cfg.getName() + "' (conflicts with built-in server).");
+                    continue;
+                }
+                ExternalMcpServer ext = new ExternalMcpServer(cfg, context);
+                mExternalServerKeys.add(key);
+                registerServer(ext);
+            }
+            mLastExternalSignature = signature;
+            return true;
+        }
+    }
+
+    public List<ExternalMcpServer> getExternalServers() {
+        List<ExternalMcpServer> result = new ArrayList<>();
+        for (McpServer s : getSortedServers()) {
+            if (s instanceof ExternalMcpServer) {
+                result.add((ExternalMcpServer) s);
+            }
+        }
+        return result;
+    }
+
+    /** Stops all external MCP servers (closes HTTP sessions and terminates stdio child processes). */
+    public void shutdown() {
+        synchronized (mExternalReloadLock) {
+            for (String key : new ArrayList<>(mExternalServerKeys)) {
+                McpServer server = mRegisteredServers.get(key);
+                if (server != null) {
+                    try { server.stopServer(); } catch (Exception ignored) {}
+                }
+            }
+        }
     }
 
     public void setWorkspacePath(String workspacePath) {
@@ -177,7 +265,28 @@ public class McpClientManager {
     public List<McpServerInfo> getServerInfos() {
         List<McpServerInfo> list = new ArrayList<>();
         for (McpServer server : getSortedServers()) {
-            list.add(new McpServerInfo(server.getName(), server.getDescription(), server.isActive(), server.getPriority()));
+            if (server instanceof ExternalMcpServer) {
+                ExternalMcpServer ext = (ExternalMcpServer) server;
+                ExternalMcpConfig cfg = ext.getConfig();
+                String status;
+                String color;
+                if (!cfg.isEnabled()) {
+                    status = "Disabled (" + cfg.getTransport().name() + ")";
+                    color = "#888888";
+                } else if (ext.getLastError() != null && !ext.isConnected()) {
+                    status = "Error: " + ext.getLastError();
+                    color = "#F44336";
+                } else if (ext.isConnected()) {
+                    status = "Connected (" + ext.getDiscoveredToolCount() + " tools, " + cfg.getTransport().name() + ")";
+                    color = "#4CAF50";
+                } else {
+                    status = "Ready (lazy, " + cfg.getTransport().name() + ")";
+                    color = "#03DAC6";
+                }
+                list.add(new McpServerInfo(server.getName(), server.getDescription(), ext.isConnected(), server.getPriority(), status, color));
+            } else {
+                list.add(new McpServerInfo(server.getName(), server.getDescription(), server.isActive(), server.getPriority()));
+            }
         }
         return list;
     }
@@ -286,7 +395,7 @@ public class McpClientManager {
             JSONArray skills = new JSONArray();
 
             for (McpServer server : getSortedServers()) {
-                if (server.getTools().isEmpty()) continue; // e.g. Automator app not installed
+                if (!server.isAvailable()) continue; // e.g. Automator app not installed or disabled external server
                 JSONObject skillObj = new JSONObject();
                 skillObj.put("name", server.getName());
                 skillObj.put("description", server.getDescription());
@@ -360,11 +469,18 @@ public class McpClientManager {
             if (skillName != null) {
                 String cleanSkillName = skillName.toLowerCase().trim();
                 if (mRegisteredServers.containsKey(cleanSkillName)) {
-                    markSkillLoaded(cleanSkillName);
                     McpServer server = mRegisteredServers.get(cleanSkillName);
                     if (server != null) {
+                        List<McpTool> serverTools;
+                        if (server instanceof ExternalMcpServer) {
+                            serverTools = ((ExternalMcpServer) server).loadToolsSync(context);
+                        } else {
+                            serverTools = server.getTools();
+                        }
+                        markSkillLoaded(cleanSkillName);
+
                         JSONArray toolsArray = new JSONArray();
-                        for (McpTool tool : server.getTools()) {
+                        for (McpTool tool : serverTools) {
                             toolsArray.put(tool.toJsonSchema());
                         }
 

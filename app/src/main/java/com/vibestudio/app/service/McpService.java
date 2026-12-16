@@ -49,6 +49,12 @@ public class McpService {
         return mcpClientManager;
     }
 
+    public void reloadExternalServers(android.content.Context context, String workspacePath, boolean force) {
+        if (mcpClientManager.reloadExternalServers(context, workspacePath, force)) {
+            notifyServersChanged();
+        }
+    }
+
     public void addListener(OnMcpServerChangeListener listener) {
         if (listener != null && !listeners.contains(listener)) {
             listeners.add(listener);

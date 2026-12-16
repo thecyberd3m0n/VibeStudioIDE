@@ -102,11 +102,6 @@
             <version>1.6.3</version>
         </dependency>
         <dependency>
-            <groupId>io.modelcontextprotocol.sdk</groupId>
-            <artifactId>mcp</artifactId>
-            <version>2.0.0</version>
-        </dependency>
-        <dependency>
             <groupId>com.google.android.play</groupId>
             <artifactId>asset-delivery</artifactId>
             <version>2.3.0</version>

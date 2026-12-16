@@ -46,7 +46,13 @@ public final class AgentToolPolicy {
         boolean all = false;
         for (String raw : declaredTools) {
             String t = raw.trim().toLowerCase(Locale.ROOT);
-            if (t.endsWith("/*")) continue; // wildcard of some other tool set, not one of ours
+            if (t.endsWith("/*")) {
+                String prefix = t.substring(0, t.length() - 2).replaceAll("[^a-z0-9_]", "_");
+                if (!prefix.isEmpty()) {
+                    mAllowedPrefixes.add("mcp_" + prefix + "_");
+                }
+                continue;
+            }
             int slash = t.indexOf('/');
             if (slash >= 0) t = t.substring(slash + 1); // "execute/runInTerminal" style names
             switch (t) {
@@ -75,6 +81,13 @@ public final class AgentToolPolicy {
                 default:
                     if (PREFIX_FAMILIES.containsKey(t)) {
                         mAllowedPrefixes.add(PREFIX_FAMILIES.get(t));
+                        recognised = true;
+                    } else if (t.startsWith("mcp_")) {
+                        if (t.endsWith("*")) {
+                            mAllowedPrefixes.add(t.substring(0, t.length() - 1));
+                        } else {
+                            mAllowedTools.add(t);
+                        }
                         recognised = true;
                     } else if (isBuiltInTool(t)) {
                         mAllowedTools.add(t);

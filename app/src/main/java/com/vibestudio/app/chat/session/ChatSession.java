@@ -350,6 +350,7 @@ public class ChatSession {
 
         Agent activeAgent = mActiveAgent;
         AgentToolPolicy toolPolicy = new AgentToolPolicy(activeAgent != null ? activeAgent.getTools() : null);
+        mMcpClientManager.reloadExternalServers(context, mWorkspacePath);
         boolean nativeTools = mAiRouter.usesNativeTools(activeProviderName, activeModelName);
         boolean parallelCalls = mAiRouter.usesParallelToolCalls(activeProviderName, activeModelName);
 
@@ -610,8 +611,9 @@ public class ChatSession {
             return StepResult.CONTINUE;
         }
 
-        // 2. Boundary Guard Check & Permission Escalation
-        if (mWorkspacePath != null && !mWorkspacePath.isEmpty()) {
+        // 2. Boundary Guard Check & Permission Escalation (skipped for external MCP servers whose path args are remote)
+        com.vibestudio.app.mcp.McpServer targetServer = mMcpClientManager.findServerForTool(toolName);
+        if (mWorkspacePath != null && !mWorkspacePath.isEmpty() && (targetServer == null || targetServer.enforcesWorkspacePaths())) {
             List<String> targetPaths = WorkspaceBoundaryGuard.getToolTargetPaths(toolName, args);
             for (String targetPath : targetPaths) {
                 boolean insideWorkspace = WorkspaceBoundaryGuard.isWithinWorkspace(targetPath, mWorkspacePath);

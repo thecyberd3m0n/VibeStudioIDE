@@ -63,6 +63,6 @@ public class TerminalToolMessage extends BaseToolMessageView {
     }
 
     private McpClientManager getMcpClientManager() {
-        return new McpClientManager();
+        return com.vibestudio.app.mcp.ToolMessageFactory.getClientManager();
     }
 }

@@ -49,12 +49,27 @@ public interface McpServer {
      */
     /**
      * Lazy skills keep their tools out of the natively declared tool list until the agent loads the skill
-     * through the skill-schema meta tool (used for optional, device-level skills).
+     * through the skill-schema meta tool (used for optional, device-level or external MCP servers).
      */
     default boolean isLazy() {
         return false;
     }
 
+    /**
+     * Whether this server should appear in the model's skill catalog. Lazy external servers return true
+     * when enabled without eagerly connecting during catalog construction.
+     */
+    default boolean isAvailable() {
+        return !getTools().isEmpty();
+    }
+
+    /**
+     * Whether tool path arguments (e.g. {@code path}) refer to local workspace files that must be
+     * canonicalized and checked by {@link com.vibestudio.app.chat.safety.WorkspaceBoundaryGuard}.
+     */
+    default boolean enforcesWorkspacePaths() {
+        return true;
+    }
 
     BaseToolMessageView createToolMessageView(Context context, String toolName);
 }

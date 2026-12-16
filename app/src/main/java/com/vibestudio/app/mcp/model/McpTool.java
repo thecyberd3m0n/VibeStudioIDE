@@ -12,11 +12,30 @@ public class McpTool {
     private final String name;
     private final String description;
     private final List<ToolProperty> properties;
+    private final JSONObject rawInputSchema;
 
     public McpTool(String name, String description, List<ToolProperty> properties) {
+        this(name, description, properties, null);
+    }
+
+    private McpTool(String name, String description, List<ToolProperty> properties, JSONObject rawInputSchema) {
         this.name = name;
-        this.description = description;
+        this.description = description != null ? description : "";
         this.properties = properties != null ? properties : Collections.emptyList();
+        this.rawInputSchema = rawInputSchema;
+    }
+
+    /** Creates a tool backed by a raw MCP JSON Schema {@code inputSchema}. */
+    public static McpTool fromRawSchema(String name, String description, JSONObject inputSchema) {
+        JSONObject copy = null;
+        if (inputSchema != null) {
+            try {
+                copy = new JSONObject(inputSchema.toString());
+            } catch (JSONException ignored) {
+                copy = new JSONObject();
+            }
+        }
+        return new McpTool(name, description, Collections.emptyList(), copy);
     }
 
     public String getName() {
@@ -35,7 +54,7 @@ public class McpTool {
     public McpTool withOptionalProperty(String propName, PropertyType type, String propDescription) {
         List<ToolProperty> extended = new ArrayList<>(properties);
         extended.add(new ToolProperty(propName, type, propDescription, false));
-        return new McpTool(name, description, extended);
+        return new McpTool(name, description, extended, null);
     }
 
     public JSONObject toJsonSchema() {
@@ -43,6 +62,15 @@ public class McpTool {
         try {
             toolObj.put("name", name);
             toolObj.put("description", description);
+
+            if (rawInputSchema != null) {
+                JSONObject inputSchema = new JSONObject(rawInputSchema.toString());
+                if (!inputSchema.has("type")) {
+                    inputSchema.put("type", PropertyType.OBJECT.getValue());
+                }
+                toolObj.put("inputSchema", inputSchema);
+                return toolObj;
+            }
 
             JSONObject inputSchema = new JSONObject();
             inputSchema.put("type", PropertyType.OBJECT.getValue());

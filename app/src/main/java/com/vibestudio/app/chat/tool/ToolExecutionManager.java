@@ -182,16 +182,14 @@ public class ToolExecutionManager {
             toolCallObj.put("args", args);
         }
 
-        if (workspacePath != null && !workspacePath.isEmpty()) {
+        McpServer server = mMcpClientManager != null ? mMcpClientManager.findServerForTool(toolName) : null;
+        if (workspacePath != null && !workspacePath.isEmpty() && (server == null || server.enforcesWorkspacePaths())) {
             WorkspaceBoundaryGuard.canonicalizeToolArgs(toolName, args, workspacePath);
         }
 
         CharSequence formattedText = null;
-        if (mMcpClientManager != null) {
-            McpServer server = mMcpClientManager.findServerForTool(toolName);
-            if (server != null) {
-                formattedText = server.prepareToolCall(toolName, args, context, tracker);
-            }
+        if (server != null) {
+            formattedText = server.prepareToolCall(toolName, args, context, tracker);
         }
 
         return new PreparedToolCall(toolCallObj, toolName, args, formattedText);

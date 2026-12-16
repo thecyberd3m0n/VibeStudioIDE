@@ -101,6 +101,6 @@ public class CustomStatusToolMessage extends BaseToolMessageView {
     }
 
     private McpClientManager getMcpClientManager() {
-        return new McpClientManager();
+        return com.vibestudio.app.mcp.ToolMessageFactory.getClientManager();
     }
 }

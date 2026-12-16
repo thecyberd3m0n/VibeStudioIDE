@@ -54,6 +54,17 @@
             android:background="#1E1E28"/>
 
         <TextView
+            android:id="@+id/btn_settings_mcp"
+            android:layout_width="0dp"
+            android:layout_height="-1px"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="🔌 MCP"
+            android:textColor="#A0A0A0"
+            android:textSize="13sp"
+            android:background="#1E1E28"/>
+
+        <TextView
             android:id="@+id/btn_settings_about"
             android:layout_width="0dp"
             android:layout_height="-1px"
@@ -61,7 +72,7 @@
             android:gravity="center"
             android:text="ℹ️ About"
             android:textColor="#A0A0A0"
-            android:textSize="14sp"
+            android:textSize="13sp"
             android:background="#1E1E28"/>
     </LinearLayout>
 

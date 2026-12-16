@@ -40,8 +40,13 @@ public class ChatSessionManager {
 
     public synchronized void closeSession(String id) {
         ChatSession session = mSessions.remove(id);
-        if (session != null && session.isLoading()) {
-            session.stopAgentExecution();
+        if (session != null) {
+            if (session.isLoading()) {
+                session.stopAgentExecution();
+            }
+            if (session.getMcpClientManager() != null) {
+                session.getMcpClientManager().shutdown();
+            }
         }
     }
 }

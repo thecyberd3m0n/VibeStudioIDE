@@ -317,7 +317,7 @@ public class GeminiAiProvider extends AbstractAiProvider {
                     JSONObject declaration = new JSONObject();
                     declaration.put("name", tool.getName());
                     declaration.put("description", tool.getDescription());
-                    JSONObject parameters = toolParameters(tool);
+                    JSONObject parameters = sanitizeSchemaForGemini(toolParameters(tool));
                     if (parameters != null) {
                         declaration.put("parameters", parameters);
                     }
@@ -603,6 +603,83 @@ public class GeminiAiProvider extends AbstractAiProvider {
             case 404: return "Requested Gemini model not found (HTTP 404).";
             case 429: return "Rate limit or quota exceeded (HTTP 429).";
             default: return "Gemini request failed (HTTP " + statusCode + "). Check network or API Key.";
+        }
+    }
+
+    /** Strips JSON Schema keywords rejected by Gemini functionDeclarations (e.g. $schema, additionalProperties). */
+    public static JSONObject sanitizeSchemaForGemini(JSONObject schema) {
+        if (schema == null) return null;
+        try {
+            JSONObject out = new JSONObject();
+            Object rawType = schema.opt("type");
+            if (rawType instanceof JSONArray) {
+                JSONArray types = (JSONArray) rawType;
+                String primary = null;
+                boolean nullable = false;
+                for (int i = 0; i < types.length(); i++) {
+                    String t = types.optString(i, "");
+                    if ("null".equalsIgnoreCase(t)) nullable = true;
+                    else if (primary == null && !t.isEmpty()) primary = t;
+                }
+                if (primary != null) out.put("type", primary);
+                if (nullable) out.put("nullable", true);
+            } else if (rawType instanceof String && !((String) rawType).isEmpty()) {
+                out.put("type", rawType);
+            } else if (schema.has("properties")) {
+                out.put("type", "object");
+            }
+
+            if (schema.has("description")) out.put("description", schema.optString("description", ""));
+            if (schema.optBoolean("nullable", false)) out.put("nullable", true);
+
+            JSONArray enumArr = schema.optJSONArray("enum");
+            if (enumArr != null && enumArr.length() > 0) {
+                JSONArray cleanEnum = new JSONArray();
+                for (int i = 0; i < enumArr.length(); i++) {
+                    Object v = enumArr.opt(i);
+                    if (v != null && v != JSONObject.NULL) cleanEnum.put(String.valueOf(v));
+                }
+                if (cleanEnum.length() > 0) out.put("enum", cleanEnum);
+            }
+
+            JSONObject props = schema.optJSONObject("properties");
+            if (props != null) {
+                JSONObject cleanProps = new JSONObject();
+                java.util.Iterator<String> keys = props.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    JSONObject propSchema = props.optJSONObject(k);
+                    if (propSchema != null) {
+                        JSONObject sanitizedProp = sanitizeSchemaForGemini(propSchema);
+                        if (sanitizedProp != null) cleanProps.put(k, sanitizedProp);
+                    }
+                }
+                if (cleanProps.length() > 0) out.put("properties", cleanProps);
+            }
+
+            JSONArray required = schema.optJSONArray("required");
+            if (required != null && required.length() > 0) {
+                JSONObject keptProps = out.optJSONObject("properties");
+                JSONArray cleanReq = new JSONArray();
+                for (int i = 0; i < required.length(); i++) {
+                    String r = required.optString(i, "");
+                    if (!r.isEmpty() && (keptProps == null || keptProps.has(r))) cleanReq.put(r);
+                }
+                if (cleanReq.length() > 0) out.put("required", cleanReq);
+            }
+
+            JSONObject items = schema.optJSONObject("items");
+            if (items != null) {
+                JSONObject sanitizedItems = sanitizeSchemaForGemini(items);
+                if (sanitizedItems != null) out.put("items", sanitizedItems);
+            } else if ("array".equalsIgnoreCase(out.optString("type", ""))) {
+                out.put("items", new JSONObject().put("type", "string"));
+            }
+
+            if (!out.has("type")) out.put("type", "string");
+            return out;
+        } catch (Exception e) {
+            return schema;
         }
     }
 }

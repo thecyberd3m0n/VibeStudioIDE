@@ -15,10 +15,15 @@ public class ToolMessageFactory {
         sMcpClientManager = clientManager;
     }
 
-    private static McpClientManager getClientManager() {
-        if (sMcpClientManager == null) {
-            sMcpClientManager = new McpClientManager();
+    public static McpClientManager getClientManager() {
+        if (sMcpClientManager != null) {
+            return sMcpClientManager;
         }
+        com.vibestudio.app.service.McpService svc = com.vibestudio.app.service.McpService.getInstance();
+        if (svc != null && svc.getMcpClientManager() != null) {
+            return svc.getMcpClientManager();
+        }
+        sMcpClientManager = new McpClientManager();
         return sMcpClientManager;
     }
 
