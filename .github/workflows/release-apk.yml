@@ -30,8 +30,8 @@ jobs:
         with:
           cache-read-only: true
 
-      - name: Build minified release APK (arm64, dev flavor)
-        run: ./gradlew :app:assembleDevRelease -PtargetArch=arm64 --stacktrace
+      - name: Build minified release APK (arm64, dev flavor, appId com.vibestudio.dev like build_dev.sh)
+        run: ./gradlew :app:assembleDevRelease -PtargetArch=arm64 -PappId=com.vibestudio.dev --stacktrace
 
       - uses: actions/upload-artifact@v4
         with:
