@@ -1,4 +1,4 @@
-name: Test APK (R8 minified, artifacts only)
+name: Branch debug APK
 
 # Debug build for feature branches only (never runs on main/master; tag pushes don't match a branch filter).
 # Test-only build: uploads workflow artifacts. Does NOT create tags/releases and uses no signing secrets
@@ -10,12 +10,22 @@ on:
 permissions:
   contents: read
 
+# One build per branch; a newer push supersedes the running one.
+concurrency:
+  group: branch-debug-apk-${{ github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+
+      - name: Branch slug
+        run: |
+          SLUG=$(echo "${GITHUB_REF_NAME}" | tr -c 'A-Za-z0-9._-\n' '-' | cut -c1-60)
+          echo "SLUG=${SLUG}" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v5
         with:
@@ -44,14 +54,14 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: vibestudio-test-apk-arm64
+          name: debug-apk-${{ env.SLUG }}-${{ github.sha }}
           path: app/build/outputs/apk/dev/release/*.apk
           retention-days: 7
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:
-          name: r8-mapping
+          name: r8-mapping-${{ env.SLUG }}-${{ github.sha }}
           path: app/build/outputs/mapping/devRelease/
           retention-days: 7
           if-no-files-found: warn
