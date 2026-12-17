@@ -1,11 +1,11 @@
 name: Test APK (R8 minified, artifacts only)
 
+# Debug build for feature branches only (never runs on main/master; tag pushes don't match a branch filter).
 # Test-only build: uploads workflow artifacts. Does NOT create tags/releases and uses no signing secrets
 # (app/build.gradle falls back to the debug key). Mirrors the build step of release.yml.
 on:
-  workflow_dispatch:
   push:
-    branches: ['46-*']
+    branches-ignore: [main, master]
 
 permissions:
   contents: read
