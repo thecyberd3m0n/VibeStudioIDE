@@ -1,6 +1,7 @@
 name: Test APK (R8 minified, artifacts only)
 
-# Test-only build: uploads workflow artifacts. Does NOT create tags/releases and uses no signing secrets.
+# Test-only build: uploads workflow artifacts. Does NOT create tags/releases and uses no signing secrets
+# (app/build.gradle falls back to the debug key). Mirrors the build step of release.yml.
 on:
   workflow_dispatch:
   push:
@@ -23,24 +24,25 @@ jobs:
 
       - uses: android-actions/setup-android@v4
         with:
-          packages: platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358 cmake;3.22.1
+          packages: platform-tools platforms;android-36 ndk;28.2.13676358 cmake;3.22.1
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
 
-      # Signs with debug key when no release keystore is configured (see app/build.gradle)
-      - name: Assemble release (minifyEnabled + proguard)
-        run: ./gradlew :app:assembleRelease --no-daemon
+      - name: Build minified release APK (arm64, dev flavor)
+        run: ./gradlew :app:assembleDevRelease -PtargetArch=arm64 --stacktrace
 
       - uses: actions/upload-artifact@v4
         with:
-          name: vibestudio-test-apk
-          path: app/build/outputs/apk/release/*.apk
+          name: vibestudio-test-apk-arm64
+          path: app/build/outputs/apk/dev/release/*.apk
           retention-days: 7
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:
           name: r8-mapping
-          path: app/build/outputs/mapping/release/
+          path: app/build/outputs/mapping/devRelease/
           retention-days: 7
           if-no-files-found: warn
