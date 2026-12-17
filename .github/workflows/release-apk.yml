@@ -30,6 +30,15 @@ jobs:
         with:
           cache-read-only: true
 
+      # Same variant styling as build.sh for non-default app ids: orange icon + "Debug" label.
+      # Applied to the CI checkout only (not committed).
+      - name: Apply debug-variant look (orange icon, Debug label)
+        run: |
+          sed -i 's/#1ECFBA/#FF8A1E/g' app/src/main/res/drawable/ic_launcher*.xml
+          sed -i 's#<string name="app_name">VibeStudio IDE</string>#<string name="app_name">VibeStudio IDE Debug</string>#' app/src/main/res/values/strings.xml
+          sed -i 's#android:label="VibeStudio IDE"#android:label="VibeStudio IDE Debug"#g' app/src/main/AndroidManifest.xml
+          git diff --stat
+
       - name: Build minified release APK (arm64, dev flavor, appId com.vibestudio.dev like build_dev.sh)
         run: ./gradlew :app:assembleDevRelease -PtargetArch=arm64 -PappId=com.vibestudio.dev --stacktrace
 
