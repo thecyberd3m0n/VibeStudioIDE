@@ -70,7 +70,7 @@ public final class FrontmatterParser {
                 }
                 return result;
             }
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             Log.w(TAG, "Invalid YAML frontmatter, ignoring: " + e.getMessage());
         }
         return new LinkedHashMap<>();

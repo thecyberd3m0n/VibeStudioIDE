@@ -1,0 +1,67 @@
+name: Branch debug APK
+
+# Debug build for feature branches only (never runs on main/master; tag pushes don't match a branch filter).
+# Test-only build: uploads workflow artifacts. Does NOT create tags/releases and uses no signing secrets
+# (app/build.gradle falls back to the debug key). Mirrors the build step of release.yml.
+on:
+  push:
+    branches-ignore: [main, master]
+
+permissions:
+  contents: read
+
+# One build per branch; a newer push supersedes the running one.
+concurrency:
+  group: branch-debug-apk-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Branch slug
+        run: |
+          SLUG=$(echo "${GITHUB_REF_NAME}" | tr -c 'A-Za-z0-9._-\n' '-' | cut -c1-60)
+          echo "SLUG=${SLUG}" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-36 ndk;28.2.13676358 cmake;3.22.1
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      # Same variant styling as build.sh for non-default app ids: orange icon + "Debug" label.
+      # Applied to the CI checkout only (not committed).
+      - name: Apply debug-variant look (orange icon, Debug label)
+        run: |
+          sed -i 's/#1ECFBA/#FF8A1E/g' app/src/main/res/drawable/ic_launcher*.xml
+          sed -i 's#<string name="app_name">VibeStudio IDE</string>#<string name="app_name">VibeStudio IDE Debug</string>#' app/src/main/res/values/strings.xml
+          sed -i 's#android:label="VibeStudio IDE"#android:label="VibeStudio IDE Debug"#g' app/src/main/AndroidManifest.xml
+          git diff --stat
+
+      - name: Build minified release APK (arm64, dev flavor, appId com.vibestudio.dev like build_dev.sh)
+        run: ./gradlew :app:assembleDevRelease -PtargetArch=arm64 -PappId=com.vibestudio.dev --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debug-apk-${{ env.SLUG }}-${{ github.sha }}
+          path: app/build/outputs/apk/dev/release/*.apk
+          retention-days: 7
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r8-mapping-${{ env.SLUG }}-${{ github.sha }}
+          path: app/build/outputs/mapping/devRelease/
+          retention-days: 7
+          if-no-files-found: warn
