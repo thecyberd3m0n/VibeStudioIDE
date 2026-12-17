@@ -1,7 +1,13 @@
-name: Release APK (R8 minified)
+name: Test APK (R8 minified, artifacts only)
 
+# Test-only build: uploads workflow artifacts. Does NOT create tags/releases and uses no signing secrets.
 on:
   workflow_dispatch:
+  push:
+    branches: ['46-*']
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -27,12 +33,14 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: vibestudio-release-apk
+          name: vibestudio-test-apk
           path: app/build/outputs/apk/release/*.apk
+          retention-days: 7
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:
           name: r8-mapping
           path: app/build/outputs/mapping/release/
+          retention-days: 7
           if-no-files-found: warn
