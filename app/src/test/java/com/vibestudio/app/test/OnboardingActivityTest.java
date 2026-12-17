@@ -1,5 +1,9 @@
 package com.vibestudio.app.test;
 
+import android.content.Intent;
+import android.net.Uri;
+import android.text.Spanned;
+import android.text.style.ClickableSpan;
 import android.view.View;
 import android.widget.Button;
 import android.widget.TextView;
@@ -13,6 +17,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 
 @RunWith(RobolectricTestRunner.class)
@@ -84,5 +89,29 @@ public class OnboardingActivityTest {
         Assert.assertEquals("Step 1 should hide on step 2", View.GONE, step1Layout.getVisibility());
         Assert.assertEquals("Step 2 should be visible after starting install", View.VISIBLE, step2Layout.getVisibility());
         Assert.assertEquals("Status badge should show 'IN PROGRESS'", "IN PROGRESS", statusBadge.getText().toString());
+    }
+
+    @Test
+    public void testTermsOfServiceLinkOpensBrowser() {
+        OnboardingActivity activity = Robolectric.buildActivity(OnboardingActivity.class)
+                .create()
+                .start()
+                .resume()
+                .get();
+
+        VibeCheckBox checkboxTos = activity.findViewById(R.id.checkbox_tos);
+        TextView label = checkboxTos.getLabelView();
+        Assert.assertTrue("ToS label should be Spanned", label.getText() instanceof Spanned);
+        Spanned spanned = (Spanned) label.getText();
+        ClickableSpan[] spans = spanned.getSpans(0, spanned.length(), ClickableSpan.class);
+        Assert.assertEquals("Expected one ClickableSpan for Terms of Service", 1, spans.length);
+
+        spans[0].onClick(label);
+
+        Intent started = Shadows.shadowOf(activity).getNextStartedActivity();
+        Assert.assertNotNull("Clicking ToS link should start browser intent", started);
+        Assert.assertEquals(Intent.ACTION_VIEW, started.getAction());
+        Assert.assertEquals(Uri.parse("https://vibestudio-ide.dev/terms/"), started.getData());
+        Assert.assertTrue(started.hasCategory(Intent.CATEGORY_BROWSABLE));
     }
 }

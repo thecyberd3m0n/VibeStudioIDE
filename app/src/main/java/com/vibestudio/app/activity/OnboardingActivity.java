@@ -24,6 +24,7 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -78,6 +79,7 @@ public class OnboardingActivity extends Activity {
 
 
     private static final String TAG = "OnboardingActivity";
+    private static final String TERMS_OF_SERVICE_URL = "https://vibestudio-ide.dev/terms/";
 
     private int mCurrentStep = 1;
     private boolean mIsInstalling = false;
@@ -200,7 +202,16 @@ public class OnboardingActivity extends Activity {
                     tosSpan.setSpan(new ClickableSpan() {
                         @Override
                         public void onClick(@NonNull View widget) {
-                            showTermsOfServiceDialog();
+                            try {
+                                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(TERMS_OF_SERVICE_URL));
+                                intent.addCategory(Intent.CATEGORY_BROWSABLE);
+                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                startActivity(intent);
+                            } catch (Exception e) {
+                                Toast.makeText(OnboardingActivity.this,
+                                        "Can't open " + TERMS_OF_SERVICE_URL,
+                                        Toast.LENGTH_SHORT).show();
+                            }
                         }
 
                         @Override
@@ -308,19 +319,6 @@ public class OnboardingActivity extends Activity {
         animator.setRepeatCount(ValueAnimator.INFINITE);
         animator.start();
         return animator;
-    }
-
-    private void showTermsOfServiceDialog() {
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle(R.string.onboarding_tos_dialog_title)
-                .setMessage(R.string.onboarding_tos_dialog_message)
-                .setPositiveButton(R.string.onboarding_tos_accept, (dialog, which) -> {
-                    if (mCheckboxTos != null) {
-                        mCheckboxTos.setChecked(true);
-                    }
-                })
-                .setNegativeButton(R.string.onboarding_tos_close, null)
-                .show();
     }
 
     private void updateStatusBadge(boolean isError, boolean isCompleted) {

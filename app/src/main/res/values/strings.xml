@@ -27,10 +27,6 @@
     <string name="onboarding_tos_acknowledge">I acknowledge to Terms of Service regarding VibeStudio IDE and AI usage</string>
     <string name="onboarding_tos_link">Terms of Service</string>
     <string name="onboarding_tos_content_description">Acknowledge Terms of Service</string>
-    <string name="onboarding_tos_dialog_title">Terms of Service</string>
-    <string name="onboarding_tos_dialog_message">VibeStudio IDE is free and open-source software licensed under GPL-3.0.\n\n• Local Environment: Installs a sandboxed Debian Linux workspace inside the app\'s private storage with no access to your host Android OS.\n\n• AI Usage: AI assistant integrations are optional and connect directly to the provider you configure (e.g., Google Gemini, GitHub Copilot, OpenAI, Claude) using your own credentials, subject to that provider\'s terms.\n\n• Privacy: VibeStudio IDE has no user accounts and collects no telemetry.</string>
-    <string name="onboarding_tos_accept">Accept</string>
-    <string name="onboarding_tos_close">Close</string>
     <string name="onboarding_powered_by">POWERED BY</string>
     <string name="onboarding_powered_by_debian">Debian</string>
 
