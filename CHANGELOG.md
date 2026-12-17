@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.9]
+### Changed
+- **Foreground Service Type (`specialUse`)**: Switched `TerminalService` from `FOREGROUND_SERVICE_DATA_SYNC` to `FOREGROUND_SERVICE_SPECIAL_USE` (with `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` declaration and API 34+ `startForeground` guard) to support long-running Debian terminal sessions and dev servers without the Android 15+ 6-hour `dataSync` timeout.
+- **Permission & Dependency Hygiene**: Removed unused `WRITE_EXTERNAL_STORAGE` and `READ_EXTERNAL_STORAGE` permissions from `AndroidManifest.xml`, removed the failing public Downloads crash log write in `CrashHandler` and unused `<external-path>` in `file_paths.xml`, and dropped the unused `io.modelcontextprotocol.sdk:mcp` Gradle dependency.
+
+### Fixed
+- **Singular Foreground PTY Subsystem & Clean Exit**: Made `TerminalService` singular and lazily triggered once by `TerminalSessionManager.createSession()`, preventing the foreground service and notification from restarting whenever the app is reopened or new terminal sessions are opened, and updated the notification **Exit** action to also close open app tasks and exit cleanly.
+- **Unconditional Play Asset Pack Cleanup**: Updated `EnvironmentInstaller.releaseRootfsPack()` to unconditionally call `AssetPackManager.removePack("debian_rootfs")` so stale Play Asset Delivery packs are reliably cleared.
+
 ## [0.4.8]
 ### Changed
 - **Release R8 Optimization & Resource Shrinking**: Enabled `minifyEnabled true` and `shrinkResources true` for release builds using `proguard-android-optimize.txt` (with targeted WorkManager/Room keep rules in `app/proguard-rules.pro`), raising DEX obfuscation to ~94% and shrinking the base `classes.dex` to ~2.3 MB.
