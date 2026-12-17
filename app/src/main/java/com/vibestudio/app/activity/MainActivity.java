@@ -43,7 +43,6 @@ import com.vibestudio.app.fragments.LauncherFragment;
 import com.vibestudio.app.fragments.SettingsFragment;
 import com.vibestudio.app.fragments.TerminalFragment;
 import com.vibestudio.app.service.LogViewerService;
-import com.vibestudio.app.service.TerminalService;
 import com.vibestudio.app.tab.TabItem;
 import com.vibestudio.app.tab.TabManager;
 import com.vibestudio.app.tab.TabType;
@@ -84,8 +83,6 @@ public class MainActivity extends FragmentActivity implements TabManager.TabList
                 requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 101);
             }
         }
-
-        TerminalService.start(this);
 
         mTaskbar = new TaskbarComponent(findViewById(android.R.id.content), new TaskbarComponent.Listener() {
             @Override
@@ -149,12 +146,6 @@ public class MainActivity extends FragmentActivity implements TabManager.TabList
         });
 
         handleIncomingIntent(getIntent());
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        TerminalService.start(this);
     }
 
     @Override

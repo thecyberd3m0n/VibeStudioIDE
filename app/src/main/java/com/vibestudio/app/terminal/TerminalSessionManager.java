@@ -85,7 +85,6 @@ public class TerminalSessionManager {
     private final Set<TerminalSession> mActiveSessions = Collections.synchronizedSet(new HashSet<>());
     private final ExecutorService mCommandExecutor = Executors.newCachedThreadPool();
     private final Handler mMainHandler = new Handler(Looper.getMainLooper());
-    private Context mAppContext;
     private SessionEventListener mSessionEventListener;
 
     private TerminalSessionManager() {}
@@ -229,9 +228,6 @@ public class TerminalSessionManager {
                     synchronized (TerminalSessionManager.this) {
                         mViews.remove(finishedSession);
                         mActiveSessions.remove(finishedSession);
-                        if (mActiveSessions.isEmpty() && mAppContext != null) {
-                            TerminalService.stop(mAppContext);
-                        }
                     }
                 }
 
@@ -325,9 +321,8 @@ public class TerminalSessionManager {
                 session.write(noEditing, 0, noEditing.length);
             }
 
-            mAppContext = context.getApplicationContext();
             mActiveSessions.add(session);
-            TerminalService.start(mAppContext);
+            TerminalService.start(context);
 
             return session;
 
@@ -344,9 +339,6 @@ public class TerminalSessionManager {
     public synchronized void registerTerminalView(TerminalSession session, TerminalView view) {
         if (session != null && view != null) {
             mViews.put(session, view);
-            if (mAppContext != null) {
-                TerminalService.start(mAppContext);
-            }
         }
     }
 
@@ -927,8 +919,5 @@ public class TerminalSessionManager {
         try {
             session.finishIfRunning();
         } catch (Exception ignored) {}
-        if (mActiveSessions.isEmpty() && mAppContext != null) {
-            TerminalService.stop(mAppContext);
-        }
     }
 }

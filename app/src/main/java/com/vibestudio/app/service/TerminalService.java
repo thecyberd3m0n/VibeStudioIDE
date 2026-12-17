@@ -1,5 +1,6 @@
 package com.vibestudio.app.service;
 
+import android.app.ActivityManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -12,7 +13,9 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 
 import androidx.annotation.Nullable;
@@ -30,79 +33,74 @@ public class TerminalService extends Service {
     private static final int NOTIFICATION_ID = 2001;
 
     public static final String ACTION_START = "com.vibestudio.app.service.TerminalService.START";
-    public static final String ACTION_STOP = "com.vibestudio.app.service.TerminalService.STOP";
     public static final String ACTION_EXIT = "com.vibestudio.app.service.TerminalService.EXIT";
 
-    private PowerManager.WakeLock mWakeLock;
+    private static volatile boolean sActive;
 
-    public static void start(Context context) {
-        if (context == null) return;
+    private PowerManager.WakeLock mWakeLock;
+    private boolean mIsForeground;
+    private boolean mExitRequested;
+
+    public static synchronized void start(Context context) {
+        if (context == null || sActive) return;
+        sActive = true;
         Context appCtx = context.getApplicationContext();
         Intent intent = new Intent(appCtx, TerminalService.class);
         intent.setAction(ACTION_START);
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                appCtx.startForegroundService(intent);
-            } else {
-                appCtx.startService(intent);
-            }
+            appCtx.startForegroundService(intent);
         } catch (Exception e) {
+            sActive = false;
             LogViewerService.getInstance().e(TAG, "Failed to start TerminalService", e);
-        }
-    }
-
-    public static void stop(Context context) {
-        if (context == null) return;
-        Context appCtx = context.getApplicationContext();
-        Intent intent = new Intent(appCtx, TerminalService.class);
-        intent.setAction(ACTION_STOP);
-        try {
-            appCtx.startService(intent);
-        } catch (Exception e) {
-            LogViewerService.getInstance().e(TAG, "Failed to stop TerminalService", e);
         }
     }
 
     @Override
     public void onCreate() {
         super.onCreate();
-        createNotificationChannel();
-        acquireWakeLock();
+        sActive = true;
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm != null) {
+            NotificationChannel channel = new NotificationChannel(
+                    CHANNEL_ID, "Debian Linux Subsystem", NotificationManager.IMPORTANCE_DEFAULT);
+            channel.setDescription("Keeps the Debian Linux environment, background processes, and IDE workspace active");
+            nm.createNotificationChannel(channel);
+        }
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm != null) {
+            mWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "VibeStudio:TerminalWakeLock");
+            mWakeLock.acquire();
+            LogViewerService.getInstance().i(TAG, "Acquired Terminal Partial WakeLock");
+        }
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null) {
-            String action = intent.getAction();
-            if (ACTION_STOP.equals(action)) {
-                releaseWakeLock();
-                stopForeground(true);
-                stopSelf();
-                return START_NOT_STICKY;
-            } else if (ACTION_EXIT.equals(action)) {
-                LogViewerService.getInstance().i(TAG, "User requested exit via notification action");
-                TerminalSessionManager.getInstance().closeAllSessions();
-                releaseWakeLock();
-                stopForeground(true);
-                stopSelf();
-                return START_NOT_STICKY;
+        if (intent != null && ACTION_EXIT.equals(intent.getAction())) {
+            LogViewerService.getInstance().i(TAG, "User requested exit via notification action");
+            mExitRequested = true;
+            sActive = false;
+            TerminalSessionManager.getInstance().closeAllSessions();
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) {
+                for (ActivityManager.AppTask task : am.getAppTasks()) {
+                    task.finishAndRemoveTask();
+                }
             }
+            stopSelf();
+            return START_NOT_STICKY;
         }
 
+        if (mIsForeground) return START_STICKY;
+
         Notification notification = createNotification();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                int serviceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
-                startForeground(NOTIFICATION_ID, notification, serviceType);
-            } catch (Exception e) {
-                LogViewerService.getInstance().e(TAG, "Failed startForeground with type, falling back", e);
-                startForeground(NOTIFICATION_ID, notification);
-            }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         } else {
             startForeground(NOTIFICATION_ID, notification);
         }
-        acquireWakeLock();
-
+        mIsForeground = true;
         return START_STICKY;
     }
 
@@ -112,37 +110,17 @@ public class TerminalService extends Service {
         return null;
     }
 
-    private void createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID,
-                    "Debian Linux Subsystem",
-                    NotificationManager.IMPORTANCE_DEFAULT
-            );
-            channel.setDescription("Keeps the Debian Linux environment, background processes, and IDE workspace active");
-            NotificationManager nm = getSystemService(NotificationManager.class);
-            if (nm != null) {
-                nm.createNotificationChannel(channel);
-            }
-        }
-    }
-
     private Notification createNotification() {
-        Intent exitIntent = new Intent(this, TerminalService.class);
-        exitIntent.setAction(ACTION_EXIT);
-        int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            pendingFlags |= PendingIntent.FLAG_IMMUTABLE;
-        }
-        PendingIntent exitPendingIntent = PendingIntent.getService(this, 0, exitIntent, pendingFlags);
+        int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        PendingIntent exitPendingIntent = PendingIntent.getService(
+                this, 0, new Intent(this, TerminalService.class).setAction(ACTION_EXIT), pendingFlags);
+        PendingIntent openPendingIntent = PendingIntent.getActivity(
+                this, 1,
+                new Intent(this, MainActivity.class).setFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                pendingFlags);
 
-        Intent openIntent = new Intent(this, MainActivity.class);
-        openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent openPendingIntent = PendingIntent.getActivity(this, 1, openIntent, pendingFlags);
-
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
+        return new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle("VibeStudio IDE — Debian Linux Subsystem")
                 .setContentText("Debian Linux environment and background services are active")
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
@@ -150,19 +128,18 @@ public class TerminalService extends Service {
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setOngoing(true)
                 .setContentIntent(openPendingIntent)
-                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Exit", exitPendingIntent);
-        return builder.build();
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Exit", exitPendingIntent)
+                .build();
     }
 
     private Bitmap getNotificationLargeIcon() {
         try {
             Drawable drawable = ContextCompat.getDrawable(this, R.drawable.ic_launcher_foreground);
             if (drawable == null) return null;
-            int size = 128;
-            Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+            Bitmap bitmap = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(bitmap);
             canvas.drawColor(0xFF121212);
-            drawable.setBounds(0, 0, size, size);
+            drawable.setBounds(0, 0, 128, 128);
             drawable.draw(canvas);
             return bitmap;
         } catch (Exception e) {
@@ -171,18 +148,10 @@ public class TerminalService extends Service {
         }
     }
 
-    private synchronized void acquireWakeLock() {
-        if (mWakeLock == null || !mWakeLock.isHeld()) {
-            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-            if (pm != null) {
-                mWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "VibeStudio:TerminalWakeLock");
-                mWakeLock.acquire();
-                LogViewerService.getInstance().i(TAG, "Acquired Terminal Partial WakeLock");
-            }
-        }
-    }
-
-    private synchronized void releaseWakeLock() {
+    @Override
+    public void onDestroy() {
+        sActive = false;
+        mIsForeground = false;
         if (mWakeLock != null && mWakeLock.isHeld()) {
             try {
                 mWakeLock.release();
@@ -190,11 +159,9 @@ public class TerminalService extends Service {
             } catch (Exception ignored) {}
             mWakeLock = null;
         }
-    }
-
-    @Override
-    public void onDestroy() {
         super.onDestroy();
-        releaseWakeLock();
+        if (mExitRequested) {
+            new Handler(Looper.getMainLooper()).post(() -> System.exit(0));
+        }
     }
 }

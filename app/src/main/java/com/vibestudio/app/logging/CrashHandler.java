@@ -2,7 +2,6 @@ package com.vibestudio.app.logging;
 
 import android.content.Context;
 import android.content.Intent;
-import android.os.Environment;
 import android.util.Log;
 
 import com.vibestudio.app.activity.CrashActivity;
@@ -117,15 +116,6 @@ public class CrashHandler implements Thread.UncaughtExceptionHandler {
                     writeToFile(externalLogFile, logBuilder.toString(), true);
                 }
             }
-
-            // 3. Public Downloads directory
-            try {
-                File downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                if (downloadDir != null && (downloadDir.exists() || downloadDir.mkdirs())) {
-                    File publicLogFile = new File(downloadDir, "vibestudio_error.log");
-                    writeToFile(publicLogFile, logBuilder.toString(), true);
-                }
-            } catch (Exception ignored) {}
 
         } catch (Exception e) {
             com.vibestudio.app.service.LogViewerService.getInstance().e(TAG, "Error writing crash log to file", e);
