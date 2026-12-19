@@ -317,7 +317,9 @@ public class TerminalSessionManager {
             if (startedLogger != null) {
                 startedLogger.event("Session started (pid=" + session.getPid() + ")");
                 // Plain tty echo instead of readline redraws, so the PTY log shows each command verbatim.
-                byte[] noEditing = "set +o emacs +o vi\n".getBytes(StandardCharsets.UTF_8);
+                File rcFile = new File(tmpDir, ".vibe_rc_" + session.mHandle);
+                mRcFiles.put(session, rcFile);
+                byte[] noEditing = ("set +o emacs +o vi; PROMPT_COMMAND='echo $? > /tmp/.vibe_rc_" + session.mHandle + "'\n").getBytes(StandardCharsets.UTF_8);
                 session.write(noEditing, 0, noEditing.length);
             }
 
@@ -841,11 +843,15 @@ public class TerminalSessionManager {
     /**
      * Waits for a pattern to appear in terminal transcript output or until session completes / times out.
      */
+    private final java.util.Map<TerminalSession, File> mRcFiles = new java.util.concurrent.ConcurrentHashMap<>();
+
     public String waitForTerminalOutput(TerminalSession session, String pattern, int timeoutS) {
         if (session == null || !session.isRunning()) {
             return "ERROR: terminal session is not running.";
         }
 
+        long startMs = System.currentTimeMillis();
+        File rcFile = mRcFiles.get(session);
         long deadline = System.currentTimeMillis() + (timeoutS * 1000L);
         boolean hasPattern = pattern != null && !pattern.trim().isEmpty();
         // Occurrences already in the buffer (e.g. the echoed command line) must not count.
@@ -861,10 +867,29 @@ public class TerminalSessionManager {
                 }
             }
 
-            if (hasPattern && countOccurrences(getSessionOutput(session), pattern) > baseline) {
+            String current = getSessionOutput(session);
+            if (hasPattern && countOccurrences(current, pattern) > baseline) {
                 return "PATTERN FOUND: '" + pattern + "'\n" + readTerminalOutput(session, 30, 0, true, null);
             }
+
+            // Early exit: shell prompt is back and last command exited 0 (rc written by PROMPT_COMMAND).
+            if (System.currentTimeMillis() - startMs > 600 && rcFile != null) {
+                String last = current.substring(current.lastIndexOf('\n') + 1).trim();
+                if (last.matches("dev@localhost:.*\\$")) {
+                    try {
+                        String rc = new String(Files.readAllBytes(rcFile.toPath()), StandardCharsets.UTF_8).trim();
+                        if ("0".equals(rc)) {
+                            return "COMMAND FINISHED (exit 0, shell prompt detected).\n" + readTerminalOutput(session, 30, 0, true, null);
+                        }
+                        if (rc.matches("\\d+")) {
+                            return "COMMAND FAILED (exit " + rc + ", shell prompt detected). Last 20 lines:\n" + readTerminalOutput(session, 20, 0, true, null);
+                        }
+
+                    } catch (Exception ignored) {}
+                }
+            }
         }
+
 
         String tail = readTerminalOutput(session, 30, 0, true, null);
         if (!session.isRunning()) {
