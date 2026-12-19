@@ -30,7 +30,7 @@ public class MigrationActivity extends Activity {
 
         Window window = getWindow();
         if (window != null) {
-            int bgColor = Color.parseColor("#0B0C0F");
+            int bgColor = getColor(R.color.vibe_bg_canvas);
             window.setBackgroundDrawable(new ColorDrawable(bgColor));
             window.setStatusBarColor(bgColor);
             window.setNavigationBarColor(bgColor);
@@ -56,7 +56,7 @@ public class MigrationActivity extends Activity {
                         runOnUiThread(() -> {
                             mStatusMessage.setText(m);
                             boolean isErr = "#EF4444".equalsIgnoreCase(c);
-                            mStatusMessage.setTextColor(Color.parseColor(isErr ? "#F87171" : "#F2F4F8"));
+                            mStatusMessage.setTextColor(isErr ? getColor(R.color.vibe_error_red) : Color.parseColor("#F2F4F8"));
                         });
                     }
                 }).migrate();
@@ -67,7 +67,7 @@ public class MigrationActivity extends Activity {
                 runOnUiThread(() -> {
                     mTerminalLog.appendLine("[error] " + err);
                     mStatusMessage.setText(getString(R.string.migration_status_failed, err));
-                    mStatusMessage.setTextColor(Color.parseColor("#F87171"));
+                    mStatusMessage.setTextColor(getColor(R.color.vibe_error_red));
                     updateStatusBadge(true, false);
                     mTerminalLog.setRunning(false);
                     mTerminalLog.setError(true);
@@ -94,14 +94,14 @@ public class MigrationActivity extends Activity {
             mStatusBadgeContainer.setBackgroundResource(R.drawable.bg_status_pill_error);
             mStatusBadgeDot.setBackgroundResource(R.drawable.dot_error);
             mStatusBadgeText.setText(R.string.onboarding_status_error);
-            mStatusBadgeText.setTextColor(Color.parseColor("#F87171"));
+            mStatusBadgeText.setTextColor(getColor(R.color.vibe_error_red));
         } else {
             mStatusBadgeContainer.setBackgroundResource(R.drawable.bg_status_pill_progress);
             mStatusBadgeDot.setBackgroundResource(R.drawable.dot_teal);
             mStatusBadgeText.setText(isCompleted
                     ? R.string.onboarding_status_completed
                     : R.string.onboarding_status_in_progress);
-            mStatusBadgeText.setTextColor(Color.parseColor("#34E5C0"));
+            mStatusBadgeText.setTextColor(getColor(R.color.vibe_accent_teal));
         }
     }
 }

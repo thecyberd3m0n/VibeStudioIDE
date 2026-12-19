@@ -57,7 +57,7 @@
         android:layout_marginTop="16dp"
         android:lineSpacingExtra="4dp"
         android:text="@string/onboarding_step2_description"
-        android:textColor="#9A9FB0"
+        android:textColor="@color/vibe_text_muted"
         android:textSize="14sp" />
 
     <!-- Status Pill Card -->

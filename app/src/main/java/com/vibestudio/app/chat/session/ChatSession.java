@@ -327,17 +327,16 @@ public class ChatSession {
 
         mAiRouter.loadActiveProvider(context);
         String apiKey = mAiRouter.getActiveApiKey(context);
+        if (apiKey == null || apiKey.isEmpty()) {
+            LogViewerService.getInstance().w(TAG, "No API key configured for active provider.");
+            postErrorResponse("API Key is not configured. Please connect a model provider in Settings → Models.");
+            return StepResult.FINISHED;
+        }
         String activeProviderName = mAiRouter.getActiveProviderName();
         String activeModelName = mAiRouter.getActiveModelName(activeProviderName);
         // Messages produced during this turn are attributed to the model that generated them, so a
         // single chat window can show which model authored each reply after the user switches.
         final String modelAuthor = resolveModelAuthor(activeProviderName, activeModelName);
-
-        if (apiKey == null || apiKey.isEmpty()) {
-            LogViewerService.getInstance().w(TAG, "No API key found in connection manager for provider: " + activeProviderName);
-            postErrorResponse("Error: " + activeProviderName + " API Key is not configured. Please set your API Key in the Models tab.");
-            return StepResult.FINISHED;
-        }
 
         List<ChatMessage> snapshot;
         synchronized (this) {

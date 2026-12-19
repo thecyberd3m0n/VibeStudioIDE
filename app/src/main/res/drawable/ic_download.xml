@@ -5,7 +5,7 @@
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:strokeColor="#0B0C0F"
+        android:strokeColor="@color/vibe_bg_canvas"
         android:strokeWidth="2.1"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"

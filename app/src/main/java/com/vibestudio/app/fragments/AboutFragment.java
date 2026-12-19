@@ -77,8 +77,8 @@ public class AboutFragment extends Fragment {
         float d = getResources().getDisplayMetrics().density;
         for (String[] r : rows) {
             TableRow tr = new TableRow(requireContext());
-            tr.addView(cell(r[0] + ":", "#9A9FB0", (int) (16 * d)));
-            tr.addView(cell(r[1], "#E6E6EE", 0));
+            tr.addView(cell(r[0] + ":", requireContext().getColor(R.color.vibe_text_muted), (int) (16 * d)));
+            tr.addView(cell(r[1], Color.parseColor("#E6E6EE"), 0));
             table.addView(tr);
         }
 
@@ -91,10 +91,10 @@ public class AboutFragment extends Fragment {
         return view;
     }
 
-    private TextView cell(String text, String color, int rightPad) {
+    private TextView cell(String text, int color, int rightPad) {
         TextView t = new TextView(requireContext());
         t.setText(text);
-        t.setTextColor(Color.parseColor(color));
+        t.setTextColor(color);
         t.setTextSize(13);
         t.setTextIsSelectable(true);
         t.setPadding(0, (int) (3 * getResources().getDisplayMetrics().density), rightPad, (int) (3 * getResources().getDisplayMetrics().density));

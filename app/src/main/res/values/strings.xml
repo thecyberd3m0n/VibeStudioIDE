@@ -123,6 +123,7 @@
     <!-- Agentic Chat -->
     <string name="chat_title">Agentic Chat</string>
     <string name="chat_default_badge">CHAT</string>
+    <string name="chat_disconnected_badge">DISCONNECTED</string>
     <string name="chat_user_eyebrow">YOU</string>
     <string name="chat_reasoning_title">Reasoning summary</string>
     <string name="chat_tool_activity_title">TOOL ACTIVITY</string>
@@ -133,4 +134,45 @@
     <string name="chat_attach_content_desc">Attach photo or file</string>
     <string name="chat_send_content_desc">Send message</string>
     <string name="chat_char_counter">%1$d/%2$d characters</string>
+
+    <!-- Models Selector -->
+    <string name="settings_tab_models">Models</string>
+    <string name="settings_tab_logs">Logs</string>
+    <string name="settings_tab_git">Git</string>
+    <string name="settings_tab_about">About</string>
+    <string name="models_eyebrow">AI PROVIDERS</string>
+    <string name="models_headline">Models &amp; providers.</string>
+    <string name="models_headline_accent">providers.</string>
+    <string name="models_description">Connect your API keys or GitHub Copilot account and choose the active model for Assistant Chat.</string>
+    <string name="models_active_eyebrow">ACTIVE MODEL</string>
+    <string name="models_active_none">No provider connected</string>
+    <string name="models_active_none_subtitle">Add an API key below to start chatting</string>
+    <string name="models_active_via">via %1$s</string>
+    <string name="models_status_ready">READY</string>
+    <string name="models_status_setup">SETUP</string>
+    <string name="models_section_providers">PROVIDERS</string>
+    <string name="models_status_active">ACTIVE</string>
+    <string name="models_status_connected">CONNECTED</string>
+    <string name="models_status_key_required">KEY REQUIRED</string>
+    <string name="models_count_single">1 model</string>
+    <string name="models_count_plural">%1$d models</string>
+    <string name="models_btn_add_key">Add Key</string>
+    <string name="models_btn_connect">Connect</string>
+    <string name="models_btn_manage_key">Key</string>
+    <string name="models_select_header">SELECT MODEL</string>
+    <string name="models_loading">Fetching available models...</string>
+    <string name="models_dialog_eyebrow">AUTHENTICATION</string>
+    <string name="models_dialog_title">Connect %1$s</string>
+    <string name="models_dialog_subtitle_api">Your key is stored locally on device and validated against %1$s.</string>
+    <string name="models_dialog_subtitle_copilot">Authorize with your GitHub account or paste a Copilot OAuth token manually.</string>
+    <string name="models_dialog_hint_copilot">GitHub Token (gho_...)</string>
+    <string name="models_dialog_hint_api">Enter %1$s API Key</string>
+    <string name="models_dialog_login_github">Login with GitHub</string>
+    <string name="models_dialog_code_label">ONE-TIME DEVICE CODE</string>
+    <string name="models_dialog_copy_open">Copy Code &amp; Open Browser</string>
+    <string name="models_dialog_waiting_auth">Waiting for authorization on GitHub...</string>
+    <string name="models_dialog_or_manual">OR PASTE TOKEN MANUALLY</string>
+    <string name="models_dialog_btn_remove">Remove</string>
+    <string name="models_dialog_btn_cancel">Cancel</string>
+    <string name="models_dialog_btn_save">Save</string>
 </resources>

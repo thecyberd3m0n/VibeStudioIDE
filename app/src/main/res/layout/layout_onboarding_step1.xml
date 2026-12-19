@@ -64,7 +64,7 @@
             android:layout_marginTop="18dp"
             android:lineSpacingExtra="4dp"
             android:text="@string/onboarding_step1_description"
-            android:textColor="#9A9FB0"
+            android:textColor="@color/vibe_text_muted"
             android:textSize="14sp" />
 
         <!-- Workspace Terminal Preview Illustration Card -->
@@ -149,7 +149,7 @@
                         android:layout_height="wrap_content"
                         android:fontFamily="monospace"
                         android:text="@string/onboarding_preview_workspace_path"
-                        android:textColor="#E6EAF2"
+                        android:textColor="@color/vibe_text_primary"
                         android:textSize="13sp" />
 
                     <View
@@ -157,7 +157,7 @@
                         android:layout_width="7dp"
                         android:layout_height="15dp"
                         android:layout_marginStart="6dp"
-                        android:background="#34E5C0" />
+                        android:background="@color/vibe_accent_teal" />
                 </LinearLayout>
             </LinearLayout>
 

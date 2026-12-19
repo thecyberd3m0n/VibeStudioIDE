@@ -149,7 +149,7 @@ public class OnboardingActivity extends Activity {
 
             Window window = getWindow();
             if (window != null) {
-                int bgColor = Color.parseColor("#0B0C0F");
+                int bgColor = getColor(R.color.vibe_bg_canvas);
                 window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(bgColor));
                 window.setStatusBarColor(bgColor);
                 window.setNavigationBarColor(bgColor);
@@ -216,7 +216,7 @@ public class OnboardingActivity extends Activity {
 
                         @Override
                         public void updateDrawState(@NonNull TextPaint ds) {
-                            ds.setColor(Color.parseColor("#A374FF"));
+                            ds.setColor(getColor(R.color.vibe_accent_purple));
                             ds.setUnderlineText(true);
                         }
                     }, linkStart, linkStart + tosLink.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -304,7 +304,7 @@ public class OnboardingActivity extends Activity {
         SpannableString span = new SpannableString(headline);
         int start = headline.indexOf(accentWord);
         if (start >= 0) {
-            span.setSpan(new ForegroundColorSpan(Color.parseColor("#A374FF")),
+            span.setSpan(new ForegroundColorSpan(getColor(R.color.vibe_accent_purple)),
                     start, start + accentWord.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         target.setText(span);
@@ -329,14 +329,14 @@ public class OnboardingActivity extends Activity {
             mStatusBadgeContainer.setBackgroundResource(R.drawable.bg_status_pill_error);
             mStatusBadgeDot.setBackgroundResource(R.drawable.dot_error);
             mStatusBadgeText.setText(R.string.onboarding_status_error);
-            mStatusBadgeText.setTextColor(Color.parseColor("#F87171"));
+            mStatusBadgeText.setTextColor(getColor(R.color.vibe_error_red));
         } else {
             mStatusBadgeContainer.setBackgroundResource(R.drawable.bg_status_pill_progress);
             mStatusBadgeDot.setBackgroundResource(R.drawable.dot_teal);
             mStatusBadgeText.setText(isCompleted
                     ? R.string.onboarding_status_completed
                     : R.string.onboarding_status_in_progress);
-            mStatusBadgeText.setTextColor(Color.parseColor("#34E5C0"));
+            mStatusBadgeText.setTextColor(getColor(R.color.vibe_accent_teal));
         }
     }
 
@@ -381,7 +381,7 @@ public class OnboardingActivity extends Activity {
                             ? R.string.onboarding_btn_configured
                             : R.string.onboarding_btn_configure);
                     mBtnConfigGitUser.setEnabled(!gitUserConfigured);
-                    mBtnConfigGitUser.setTextColor(Color.parseColor(gitUserConfigured ? "#6E7485" : "#34E5C0"));
+                    mBtnConfigGitUser.setTextColor(gitUserConfigured ? Color.parseColor("#6E7485") : getColor(R.color.vibe_accent_teal));
                 }
 
                 if (mTxtGitUserCredentials != null) {
@@ -400,7 +400,7 @@ public class OnboardingActivity extends Activity {
                             ? R.string.onboarding_btn_configured
                             : R.string.onboarding_btn_generate);
                     mBtnConfigSshKeys.setEnabled(!sshKeysConfigured);
-                    mBtnConfigSshKeys.setTextColor(Color.parseColor(sshKeysConfigured ? "#6E7485" : "#34E5C0"));
+                    mBtnConfigSshKeys.setTextColor(sshKeysConfigured ? Color.parseColor("#6E7485") : getColor(R.color.vibe_accent_teal));
                 }
 
                 boolean hasPubKey = pubKey != null && !pubKey.trim().isEmpty();
@@ -561,7 +561,7 @@ public class OnboardingActivity extends Activity {
                 if (mStatusMessage == null) return;
                 mStatusMessage.setText(message);
                 boolean isError = "#EF4444".equalsIgnoreCase(colorHex);
-                mStatusMessage.setTextColor(Color.parseColor(isError ? "#F87171" : "#F2F4F8"));
+                mStatusMessage.setTextColor(isError ? getColor(R.color.vibe_error_red) : Color.parseColor("#F2F4F8"));
             }
         });
     }
@@ -610,7 +610,7 @@ public class OnboardingActivity extends Activity {
                             mIsInstalling = false;
                             mInstallFailed = true;
                             mStatusMessage.setText(getString(R.string.onboarding_install_error, err));
-                            mStatusMessage.setTextColor(Color.parseColor("#F87171"));
+                            mStatusMessage.setTextColor(getColor(R.color.vibe_error_red));
                             appendLog("[error] " + err);
                             updateStepUi();
                         }

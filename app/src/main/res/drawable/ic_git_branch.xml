@@ -7,25 +7,25 @@
     <path
         android:pathData="M6,3v12"
         android:strokeWidth="2"
-        android:strokeColor="#34E5C0"
+        android:strokeColor="@color/vibe_accent_teal"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
     <path
         android:pathData="M18,9a3,3 0,1 0,0 -6a3,3 0,0 0,0 6z"
         android:strokeWidth="2"
-        android:strokeColor="#34E5C0"
+        android:strokeColor="@color/vibe_accent_teal"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
     <path
         android:pathData="M6,21a3,3 0,1 0,0 -6a3,3 0,0 0,0 6z"
         android:strokeWidth="2"
-        android:strokeColor="#34E5C0"
+        android:strokeColor="@color/vibe_accent_teal"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
     <path
         android:pathData="M18,9a9,9 0,0 1,-9 9"
         android:strokeWidth="2"
-        android:strokeColor="#34E5C0"
+        android:strokeColor="@color/vibe_accent_teal"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
 </vector>

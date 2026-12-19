@@ -30,16 +30,14 @@ public class ModelConnectionManager {
     }
 
     public String getConnectionStatusMessage(Context context) {
+        if (!isConnectedAndConfigured(context)) {
+            return "API Key is not configured. Please connect a model provider in Settings → Models.";
+        }
         AiRouter router = AiRouter.getInstance();
-        router.loadActiveProvider(context);
         String providerName = router.getActiveProviderName();
         String modelName = router.getActiveModelName(providerName);
-        if (isConnectedAndConfigured(context)) {
-            if (modelName != null && !modelName.isEmpty()) {
-                return "Connected to " + providerName + " (" + modelName + ")";
-            }
-            return "Connected to " + providerName + " AI Provider";
-        }
-        return "Error: " + providerName + " API Key is not configured. Please set your API Key in Models setting.";
+        return (modelName != null && !modelName.isEmpty())
+                ? "Connected to " + providerName + " (" + modelName + ")"
+                : "Connected to " + providerName + " AI Provider";
     }
 }

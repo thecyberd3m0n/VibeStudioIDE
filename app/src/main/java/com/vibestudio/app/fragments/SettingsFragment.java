@@ -78,31 +78,21 @@ public class SettingsFragment extends Fragment {
     }
 
     private void resetTabStyles() {
-        int inactiveBg = Color.parseColor("#1E1E28");
-        int inactiveText = Color.parseColor("#A0A0A0");
+        int inactiveText = requireContext().getColor(R.color.vibe_text_muted);
 
-        if (mBtnModels != null) {
-            mBtnModels.setBackgroundColor(inactiveBg);
-            mBtnModels.setTextColor(inactiveText);
-        }
-        if (mBtnLogs != null) {
-            mBtnLogs.setBackgroundColor(inactiveBg);
-            mBtnLogs.setTextColor(inactiveText);
-        }
-        if (mBtnGit != null) {
-            mBtnGit.setBackgroundColor(inactiveBg);
-            mBtnGit.setTextColor(inactiveText);
-        }
-        if (mBtnAbout != null) {
-            mBtnAbout.setBackgroundColor(inactiveBg);
-            mBtnAbout.setTextColor(inactiveText);
+        TextView[] tabs = {mBtnModels, mBtnLogs, mBtnGit, mBtnAbout};
+        for (TextView tab : tabs) {
+            if (tab != null) {
+                tab.setBackgroundColor(Color.TRANSPARENT);
+                tab.setTextColor(inactiveText);
+            }
         }
     }
 
     private void setTabActive(TextView textView) {
         if (textView != null) {
-            textView.setBackgroundColor(Color.parseColor("#2C2C3A"));
-            textView.setTextColor(Color.parseColor("#03DAC6"));
+            textView.setBackgroundResource(R.drawable.bg_model_row_selected);
+            textView.setTextColor(requireContext().getColor(R.color.vibe_accent_teal));
         }
     }
 }

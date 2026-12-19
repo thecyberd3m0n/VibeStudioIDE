@@ -7,7 +7,7 @@
     <path
         android:pathData="M12,19V5M5,12l7,-7l7,7"
         android:strokeWidth="2.3"
-        android:strokeColor="#0B0C0F"
+        android:strokeColor="@color/vibe_bg_canvas"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
 </vector>

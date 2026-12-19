@@ -21,7 +21,7 @@
 
     <!-- Soft ambient purple glow (left-center) -->
     <path
-        android:fillColor="#A374FF"
+        android:fillColor="@color/vibe_accent_purple"
         android:fillAlpha="0.06"
         android:pathData="M110,88 m-78,0 a78,62 0 1,0 156,0 a78,62 0 1,0 -156,0" />
 
@@ -33,14 +33,14 @@
 
     <!-- Left circuit trace (purple) -->
     <path
-        android:strokeColor="#A374FF"
+        android:strokeColor="@color/vibe_accent_purple"
         android:strokeAlpha="0.34"
         android:strokeWidth="1.2"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
         android:pathData="M0,126 H28 L46,108 H76" />
     <path
-        android:fillColor="#A374FF"
+        android:fillColor="@color/vibe_accent_purple"
         android:fillAlpha="0.55"
         android:pathData="M28,126 m-2.2,0 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0" />
 
@@ -59,7 +59,7 @@
 
     <!-- Small + crosshair accent top-left -->
     <path
-        android:strokeColor="#A374FF"
+        android:strokeColor="@color/vibe_accent_purple"
         android:strokeAlpha="0.55"
         android:strokeWidth="1.2"
         android:strokeLineCap="round"
@@ -67,7 +67,7 @@
 
     <!-- Small + crosshair accent bottom-right -->
     <path
-        android:strokeColor="#A374FF"
+        android:strokeColor="@color/vibe_accent_purple"
         android:strokeAlpha="0.55"
         android:strokeWidth="1.2"
         android:strokeLineCap="round"

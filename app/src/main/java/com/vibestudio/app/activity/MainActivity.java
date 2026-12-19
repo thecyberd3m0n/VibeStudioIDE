@@ -71,7 +71,7 @@ public class MainActivity extends FragmentActivity implements TabManager.TabList
 
         android.view.Window window = getWindow();
         if (window != null) {
-            int bgColor = Color.parseColor("#0B0C0F");
+            int bgColor = getColor(R.color.vibe_bg_canvas);
             window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(bgColor));
             window.setStatusBarColor(bgColor);
         }

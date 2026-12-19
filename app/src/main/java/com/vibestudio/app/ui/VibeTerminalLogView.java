@@ -152,7 +152,7 @@ public class VibeTerminalLogView extends LinearLayout {
             mLogBuilder.append(text != null ? text : "");
             int msgEnd = mLogBuilder.length();
             mLogBuilder.setSpan(
-                    new ForegroundColorSpan(Color.parseColor(isError ? "#F87171" : "#34E5C0")),
+                    new ForegroundColorSpan(getContext().getColor(isError ? R.color.vibe_error_red : R.color.vibe_accent_teal)),
                     msgStart,
                     msgEnd,
                     Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);

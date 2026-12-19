@@ -15,6 +15,6 @@
         android:layout_height="wrap_content"
         android:fontFamily="@font/poppins_semibold"
         android:includeFontPadding="false"
-        android:textColor="#0B0C0F"
+        android:textColor="@color/vibe_bg_canvas"
         android:textSize="15.5sp" />
 </merge>

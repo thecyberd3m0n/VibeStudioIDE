@@ -60,7 +60,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:textColor="#9A9FB0"
+                    android:textColor="@color/vibe_text_muted"
                     android:textSize="13sp" />
             </LinearLayout>
         </LinearLayout>

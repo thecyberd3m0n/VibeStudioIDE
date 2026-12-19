@@ -64,7 +64,7 @@ public abstract class BaseToolMessageView extends LinearLayout {
 
         mTvHeaderTitle = new TextView(context);
         mTvHeaderTitle.setText(getHeaderTitle());
-        mTvHeaderTitle.setTextColor(Color.parseColor("#E6EAF2"));
+        mTvHeaderTitle.setTextColor(context.getColor(R.color.vibe_text_primary));
         mTvHeaderTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         if (poppinsSemiBold != null) {
             mTvHeaderTitle.setTypeface(poppinsSemiBold);
@@ -159,14 +159,15 @@ public abstract class BaseToolMessageView extends LinearLayout {
     public void setErrorState(boolean isError) {
         mIsErrorState = isError;
         if (isError) {
+            int errColor = getContext().getColor(R.color.vibe_error_red);
             setBackgroundColor(Color.parseColor("#241117"));
-            mTvHeaderTitle.setTextColor(Color.parseColor("#F87171"));
-            mIvIcon.setColorFilter(Color.parseColor("#F87171"));
-            mIvExpandArrow.setColorFilter(Color.parseColor("#F87171"));
+            mTvHeaderTitle.setTextColor(errColor);
+            mIvIcon.setColorFilter(errColor);
+            mIvExpandArrow.setColorFilter(errColor);
             mTvBodyContent.setTextColor(Color.parseColor("#FCA5A5"));
         } else {
             setBackgroundColor(Color.TRANSPARENT);
-            mTvHeaderTitle.setTextColor(Color.parseColor("#E6EAF2"));
+            mTvHeaderTitle.setTextColor(getContext().getColor(R.color.vibe_text_primary));
             mIvIcon.clearColorFilter();
             mIvExpandArrow.clearColorFilter();
             mTvBodyContent.setTextColor(Color.parseColor("#8E95A6"));

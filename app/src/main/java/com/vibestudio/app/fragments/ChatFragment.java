@@ -113,6 +113,8 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
 
     private ImageView mScopeIcon;
     private TextView mHeaderSubtitle;
+    private View mSessionBadgeContainer;
+    private View mSessionBadgeDot;
     private TextView mSessionBadge;
     private ScrollView mChatScroll;
     private LinearLayout mChatContainer;
@@ -172,7 +174,25 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
 
         mScopeIcon = root.findViewById(R.id.chat_scope_icon);
         mHeaderSubtitle = root.findViewById(R.id.chat_header_subtitle);
+        mSessionBadgeContainer = root.findViewById(R.id.chat_session_badge_container);
+        mSessionBadgeDot = root.findViewById(R.id.chat_session_badge_dot);
         mSessionBadge = root.findViewById(R.id.chat_session_badge);
+        if (mSessionBadgeContainer != null) {
+            mSessionBadgeContainer.setOnClickListener(v -> {
+                for (com.vibestudio.app.tab.TabItem tab : TabManager.getInstance().getTabs()) {
+                    if (tab.getType() == TabType.SETTINGS && tab.getFragment() instanceof SettingsFragment) {
+                        SettingsFragment sf = (SettingsFragment) tab.getFragment();
+                        TabManager.getInstance().selectTab(tab);
+                        if (sf.isAdded()) {
+                            sf.switchSubTab(0);
+                            return;
+                        }
+                    }
+                }
+                SettingsFragment.sPendingSubTab = 0;
+                TabManager.getInstance().openTab(TabType.SETTINGS);
+            });
+        }
         mChatScroll = root.findViewById(R.id.chat_scroll);
         mChatContainer = root.findViewById(R.id.chat_container);
         mSkillAutocompleteContainer = root.findViewById(R.id.skill_autocomplete_container);
@@ -180,6 +200,8 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
         mProgressBar = root.findViewById(R.id.chat_progress_bar);
         // Non-Animatable level-driven Drawable so ProgressBar's wall-clock AlphaAnimation animates
         // even when ValueAnimator.areAnimatorsEnabled() is false (sDurationScale == 0).
+        final int tealColor = context.getColor(R.color.vibe_accent_teal);
+        final int tealTrackColor = (tealColor & 0x00FFFFFF) | 0x33000000;
         mProgressBar.setIndeterminateDrawable(new Drawable() {
             private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override
@@ -190,9 +212,9 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
                 float t = (getLevel() % 10000) / 10000f;
                 float v = Math.min(1f, t / 0.75f);
                 float u = t < 0.3f ? 0f : Math.min(1f, (t - 0.3f) / 0.7f);
-                mPaint.setColor(0x3334E5C0);
+                mPaint.setColor(tealTrackColor);
                 canvas.drawRect(b, mPaint);
-                mPaint.setColor(0xFF34E5C0);
+                mPaint.setColor(tealColor);
                 canvas.drawRect(b.left + w * u * u, b.top, b.left + w * (1f - (1f - v) * (1f - v)), b.bottom, mPaint);
             }
             @Override public void setAlpha(int alpha) {}
@@ -288,7 +310,7 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
                             SkillSpan[] existingSpans = s.getSpans(spanStart, spanEnd, SkillSpan.class);
                             if (existingSpans.length == 0) {
                                 SkillSpan skillSpan = new SkillSpan(skill.getName());
-                                ForegroundColorSpan colorSpan = new ForegroundColorSpan(Color.parseColor("#34E5C0"));
+                                ForegroundColorSpan colorSpan = new ForegroundColorSpan(context.getColor(R.color.vibe_accent_teal));
                                 StyleSpan boldSpan = new StyleSpan(Typeface.BOLD);
                                 UnderlineSpan underlineSpan = new UnderlineSpan();
 
@@ -332,9 +354,30 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
         if (mSessionBadge == null) return;
         AiRouter router = AiRouter.getInstance();
         Context context = getContext();
+        String activeKey = null;
         if (context != null) {
             router.loadActiveProvider(context);
+            activeKey = router.getActiveApiKey(context);
         }
+        boolean connected = activeKey != null && !activeKey.trim().isEmpty();
+        if (!connected) {
+            if (mSessionBadgeContainer != null) {
+                mSessionBadgeContainer.setBackgroundResource(R.drawable.bg_status_pill_error);
+            }
+            if (mSessionBadgeDot != null) {
+                mSessionBadgeDot.setBackgroundResource(R.drawable.dot_error);
+            }
+            mSessionBadge.setText(R.string.chat_disconnected_badge);
+            mSessionBadge.setTextColor(mSessionBadge.getContext().getColor(R.color.vibe_error_red));
+            return;
+        }
+        if (mSessionBadgeContainer != null) {
+            mSessionBadgeContainer.setBackgroundResource(R.drawable.bg_status_pill_neutral);
+        }
+        if (mSessionBadgeDot != null) {
+            mSessionBadgeDot.setBackgroundResource(R.drawable.dot_teal);
+        }
+        mSessionBadge.setTextColor(mSessionBadge.getContext().getColor(R.color.vibe_text_primary));
         String modelName = router.getActiveModelName(router.getActiveProviderName());
         if (modelName == null || modelName.trim().isEmpty()) {
             mSessionBadge.setText(R.string.chat_default_badge);
@@ -427,7 +470,7 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
 
             TextView tvCmd = new TextView(context);
             tvCmd.setText(skill.getSlashCommand());
-            tvCmd.setTextColor(Color.parseColor("#34E5C0"));
+            tvCmd.setTextColor(context.getColor(R.color.vibe_accent_teal));
             tvCmd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
             tvCmd.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
             tvCmd.setPadding(0, 0, dpToPx(context, 12), 0);
@@ -454,7 +497,7 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
                     text.replace(lastSlashIdx, selectionEnd, replacement);
 
                     SkillSpan skillSpan = new SkillSpan(skill.getName());
-                    ForegroundColorSpan colorSpan = new ForegroundColorSpan(Color.parseColor("#34E5C0"));
+                    ForegroundColorSpan colorSpan = new ForegroundColorSpan(context.getColor(R.color.vibe_accent_teal));
                     StyleSpan boldSpan = new StyleSpan(Typeface.BOLD);
                     UnderlineSpan underlineSpan = new UnderlineSpan();
 
@@ -541,7 +584,7 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
 
         TextView btnKeepAll = new TextView(context);
         btnKeepAll.setText(R.string.chat_btn_keep);
-        btnKeepAll.setTextColor(Color.parseColor("#0B0C0F"));
+        btnKeepAll.setTextColor(context.getColor(R.color.vibe_bg_canvas));
         btnKeepAll.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         if (poppinsSemiBold != null) {
             btnKeepAll.setTypeface(poppinsSemiBold);
@@ -623,10 +666,10 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
                 int badgeColor = Color.parseColor("#F5C451");
                 if (record.getChangeType() == WorkspaceChangesetTracker.ChangeType.CREATED) {
                     badgeText = "[A]";
-                    badgeColor = Color.parseColor("#34E5C0");
+                    badgeColor = context.getColor(R.color.vibe_accent_teal);
                 } else if (record.getChangeType() == WorkspaceChangesetTracker.ChangeType.DELETED) {
                     badgeText = "[D]";
-                    badgeColor = Color.parseColor("#F87171");
+                    badgeColor = context.getColor(R.color.vibe_error_red);
                 }
                 tvBadge.setText(badgeText + " ");
                 tvBadge.setTextColor(badgeColor);
@@ -657,13 +700,13 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
                 SpannableStringBuilder statsBuilder = new SpannableStringBuilder();
                 int addStart = statsBuilder.length();
                 statsBuilder.append("+").append(String.valueOf(additions));
-                statsBuilder.setSpan(new ForegroundColorSpan(Color.parseColor("#34E5C0")), addStart, statsBuilder.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                statsBuilder.setSpan(new ForegroundColorSpan(context.getColor(R.color.vibe_accent_teal)), addStart, statsBuilder.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
 
                 statsBuilder.append(" ");
 
                 int delStart = statsBuilder.length();
                 statsBuilder.append("-").append(String.valueOf(deletions));
-                statsBuilder.setSpan(new ForegroundColorSpan(Color.parseColor("#F87171")), delStart, statsBuilder.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                statsBuilder.setSpan(new ForegroundColorSpan(context.getColor(R.color.vibe_error_red)), delStart, statsBuilder.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
 
                 tvStats.setText(statsBuilder);
                 fileRow.addView(tvStats);
@@ -962,13 +1005,13 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
                 name = name.substring(0, 15) + "...";
             }
             tvName.setText(name);
-            tvName.setTextColor(Color.parseColor("#E6EAF2"));
+            tvName.setTextColor(context.getColor(R.color.vibe_text_primary));
             tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
             chip.addView(tvName);
 
             TextView btnRemove = new TextView(context);
             btnRemove.setText(" ✕");
-            btnRemove.setTextColor(Color.parseColor("#F87171"));
+            btnRemove.setTextColor(context.getColor(R.color.vibe_error_red));
             btnRemove.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
             btnRemove.setTypeface(null, Typeface.BOLD);
             btnRemove.setPadding(dpToPx(context, 6), 0, 0, 0);
@@ -1018,7 +1061,7 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
         int currentLength = mMsgInput.getText() != null ? mMsgInput.getText().length() : 0;
         mTvCharCounter.setText(getString(R.string.chat_char_counter, currentLength, ChatSession.MAX_INPUT_CHARS));
         if (currentLength >= ChatSession.MAX_INPUT_CHARS) {
-            mTvCharCounter.setTextColor(Color.parseColor("#F87171"));
+            mTvCharCounter.setTextColor(mTvCharCounter.getContext().getColor(R.color.vibe_error_red));
         } else if (currentLength >= (int)(ChatSession.MAX_INPUT_CHARS * 0.9)) {
             mTvCharCounter.setTextColor(Color.parseColor("#F5C451"));
         } else {
@@ -1273,11 +1316,11 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
                 tvSender.setTypeface(null, Typeface.BOLD);
             }
 
-            tvText.setTextColor(Color.parseColor("#E6EAF2"));
+            tvText.setTextColor(context.getColor(R.color.vibe_text_primary));
             tvText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
             tvText.setPadding(0, dpToPx(context, 4), 0, 0);
             tvText.setLineSpacing(dpToPx(context, 3), 1.0f);
-            tvText.setLinkTextColor(Color.parseColor("#34E5C0"));
+            tvText.setLinkTextColor(context.getColor(R.color.vibe_accent_teal));
             getMarkwon(context).setMarkdown(tvText, msg.getText());
         }
 
@@ -1351,14 +1394,14 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
                     .usePlugin(new AbstractMarkwonPlugin() {
                         @Override
                         public void configureTheme(@NonNull MarkwonTheme.Builder builder) {
-                            builder.codeTextColor(Color.parseColor("#34E5C0"))
+                            builder.codeTextColor(appCtx.getColor(R.color.vibe_accent_teal))
                                     .codeBackgroundColor(Color.parseColor("#161925"))
-                                    .codeBlockTextColor(Color.parseColor("#E6EAF2"))
+                                    .codeBlockTextColor(appCtx.getColor(R.color.vibe_text_primary))
                                     .codeBlockBackgroundColor(Color.parseColor("#12141E"))
                                     .codeTypeface(Typeface.MONOSPACE)
                                     .blockQuoteColor(Color.parseColor("#8B5CF6"))
                                     .thematicBreakColor(Color.parseColor("#222735"))
-                                    .linkColor(Color.parseColor("#34E5C0"));
+                                    .linkColor(appCtx.getColor(R.color.vibe_accent_teal));
                         }
                     })
                     .usePlugin(StrikethroughPlugin.create())

@@ -47,9 +47,13 @@ public class ModelsFragmentTest {
         View root = fragment.getView();
         Assert.assertNotNull("Fragment view should not be null", root);
 
-        // Find key button with symbol 🔑
-        Button keyBtn = findButtonWithText(root, "🔑");
-        Assert.assertNotNull("Key icon button 🔑 should exist", keyBtn);
+        // Find provider auth CTA button ("Add Key")
+        Button keyBtn = findButtonWithText(root, "Add Key");
+        Assert.assertNotNull("Add Key button should exist for unconfigured API providers", keyBtn);
+
+        // Active summary banner should show setup state
+        TextView activeBanner = findTextViewWithTextContaining(root, "No provider connected");
+        Assert.assertNotNull("Active summary banner should indicate no provider connected", activeBanner);
 
         // Models should not be rendered when no API key
         TextView modelText = findTextViewWithTextContaining(root, "gemini-1.5-flash");
@@ -58,6 +62,15 @@ public class ModelsFragmentTest {
         // Budget should not be rendered when no API key
         TextView budgetText = findTextViewWithTextContaining(root, "tokens used");
         Assert.assertNull("Budget bar should not be shown when API key is missing", budgetText);
+
+        // Unconfigured provider cards should not look expandable (no chevron, hidden models section)
+        View chevron = root.findViewById(com.vibestudio.app.R.id.provider_chevron);
+        Assert.assertNotNull("Chevron view should exist in card layout", chevron);
+        Assert.assertEquals("Chevron should be GONE when API key is missing", View.GONE, chevron.getVisibility());
+
+        View modelsSection = root.findViewById(com.vibestudio.app.R.id.provider_models_section);
+        Assert.assertNotNull("Models section should exist in card layout", modelsSection);
+        Assert.assertEquals("Models section should be GONE when API key is missing", View.GONE, modelsSection.getVisibility());
     }
 
     @Test
@@ -79,6 +92,10 @@ public class ModelsFragmentTest {
 
         TextView budgetText = findTextViewWithTextContaining(root, "tokens used");
         Assert.assertNotNull("Budget bar should be shown when API key is present and budget is set", budgetText);
+
+        View chevron = root.findViewById(com.vibestudio.app.R.id.provider_chevron);
+        Assert.assertNotNull("Chevron view should exist in card layout", chevron);
+        Assert.assertEquals("Chevron should be VISIBLE when API key is present", View.VISIBLE, chevron.getVisibility());
     }
 
     @Test

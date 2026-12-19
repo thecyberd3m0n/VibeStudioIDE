@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#121212</color>
+
+    <!-- VibeStudio Design System Palette -->
+    <color name="vibe_bg_canvas">#0B0C0F</color>
+    <color name="vibe_accent_purple">#A374FF</color>
+    <color name="vibe_accent_teal">#34E5C0</color>
+    <color name="vibe_warn_amber">#F5C76B</color>
+    <color name="vibe_error_red">#F87171</color>
+    <color name="vibe_text_primary">#E6EAF2</color>
+    <color name="vibe_text_muted">#9A9FB0</color>
 </resources>

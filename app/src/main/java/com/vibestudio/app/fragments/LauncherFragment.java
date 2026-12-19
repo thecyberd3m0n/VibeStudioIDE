@@ -1,6 +1,5 @@
 package com.vibestudio.app.fragments;
 
-import android.graphics.Color;
 import android.os.Bundle;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -31,7 +30,7 @@ public class LauncherFragment extends Fragment {
             SpannableString span = new SpannableString(headline);
             int start = headline.indexOf(accent);
             if (start >= 0) {
-                span.setSpan(new ForegroundColorSpan(Color.parseColor("#A374FF")),
+                span.setSpan(new ForegroundColorSpan(requireContext().getColor(R.color.vibe_accent_purple)),
                         start, start + accent.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
             heroTitle.setText(span);

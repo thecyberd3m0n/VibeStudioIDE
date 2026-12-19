@@ -4,24 +4,27 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.PorterDuff;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
-import android.text.InputType;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextUtils;
-import android.view.Gravity;
+import android.text.style.ForegroundColorSpan;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -29,26 +32,34 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 
+import com.vibestudio.app.R;
 import com.vibestudio.app.chat.provider.AiProvider;
 import com.vibestudio.app.chat.provider.GithubCopilotAiProvider;
 import com.vibestudio.app.chat.router.AiRouter;
 import com.vibestudio.app.db.DatabaseHelper;
 import com.vibestudio.app.service.LogViewerService;
+import com.vibestudio.app.ui.VibeButton;
 
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 public class ModelsFragment extends Fragment {
 
     private static final String TAG = "ModelsFragment";
-    private static final int MATCH_PARENT = -1;
-    private static final int WRAP_CONTENT = -2;
 
     private DatabaseHelper mDbHelper;
     private LinearLayout mCardsContainer;
+
+    private View mActiveCard;
+    private TextView mTxtActiveModelName;
+    private TextView mTxtActiveProviderName;
+    private View mActiveStatusPill;
+    private View mActiveStatusDot;
+    private TextView mActiveStatusText;
 
     // Track collapse state per provider
     private final Map<String, Boolean> mExpandedState = new HashMap<>();
@@ -69,16 +80,32 @@ public class ModelsFragment extends Fragment {
         final Context context = getContext();
         if (context == null) return null;
 
-        ScrollView scrollView = new ScrollView(context);
-        mCardsContainer = new LinearLayout(context);
-        mCardsContainer.setOrientation(LinearLayout.VERTICAL);
-        mCardsContainer.setPadding(16, 16, 16, 16);
+        View root = inflater.inflate(R.layout.fragment_models, container, false);
 
-        scrollView.addView(mCardsContainer);
+        TextView heroTitle = root.findViewById(R.id.models_hero_title);
+        if (heroTitle != null) {
+            String headline = getString(R.string.models_headline);
+            String accent = getString(R.string.models_headline_accent);
+            SpannableString span = new SpannableString(headline);
+            int start = headline.indexOf(accent);
+            if (start >= 0) {
+                span.setSpan(new ForegroundColorSpan(context.getColor(R.color.vibe_accent_purple)),
+                        start, start + accent.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            heroTitle.setText(span);
+        }
+
+        mActiveCard = root.findViewById(R.id.models_active_card);
+        mTxtActiveModelName = root.findViewById(R.id.txt_active_model_name);
+        mTxtActiveProviderName = root.findViewById(R.id.txt_active_provider_name);
+        mActiveStatusPill = root.findViewById(R.id.models_active_status_pill);
+        mActiveStatusDot = root.findViewById(R.id.models_active_status_dot);
+        mActiveStatusText = root.findViewById(R.id.models_active_status_text);
+        mCardsContainer = root.findViewById(R.id.models_cards_container);
 
         renderProviderCards(context);
 
-        return scrollView;
+        return root;
     }
 
     @Override
@@ -98,113 +125,127 @@ public class ModelsFragment extends Fragment {
 
         List<AiProvider> providers = router.getProviders();
         String activeProviderName = router.getActiveProviderName();
+        String activeApiKey = mDbHelper != null ? mDbHelper.getApiKey(activeProviderName) : null;
+        boolean hasActiveKey = !TextUtils.isEmpty(activeApiKey);
+
+        // Update top Active Model summary banner
+        if (mTxtActiveModelName != null && mTxtActiveProviderName != null) {
+            if (hasActiveKey) {
+                String activeModel = router.getActiveModelName(activeProviderName);
+                mTxtActiveModelName.setText(!TextUtils.isEmpty(activeModel) ? activeModel : activeProviderName);
+                mTxtActiveProviderName.setText(getString(R.string.models_active_via, activeProviderName));
+                if (mActiveCard != null) mActiveCard.setBackgroundResource(R.drawable.bg_vibe_card_active);
+                if (mActiveStatusPill != null) mActiveStatusPill.setBackgroundResource(R.drawable.bg_status_pill_progress);
+                if (mActiveStatusDot != null) mActiveStatusDot.setBackgroundResource(R.drawable.dot_teal);
+                if (mActiveStatusText != null) {
+                    mActiveStatusText.setText(R.string.models_status_ready);
+                    mActiveStatusText.setTextColor(context.getColor(R.color.vibe_accent_teal));
+                }
+            } else {
+                mTxtActiveModelName.setText(R.string.models_active_none);
+                mTxtActiveProviderName.setText(R.string.models_active_none_subtitle);
+                if (mActiveCard != null) mActiveCard.setBackgroundResource(R.drawable.bg_vibe_card);
+                if (mActiveStatusPill != null) mActiveStatusPill.setBackgroundResource(R.drawable.bg_status_pill_error);
+                if (mActiveStatusDot != null) mActiveStatusDot.setBackgroundResource(R.drawable.dot_error);
+                if (mActiveStatusText != null) {
+                    mActiveStatusText.setText(R.string.models_status_setup);
+                    mActiveStatusText.setTextColor(context.getColor(R.color.vibe_error_red));
+                }
+            }
+        }
+
+        LayoutInflater inflater = LayoutInflater.from(context);
+        float density = context.getResources().getDisplayMetrics().density;
 
         for (final AiProvider provider : providers) {
             final String pName = provider.getName();
             final String apiKey = mDbHelper != null ? mDbHelper.getApiKey(pName) : null;
             final boolean hasApiKey = !TextUtils.isEmpty(apiKey);
             final boolean isProviderActive = pName.equalsIgnoreCase(activeProviderName);
+            final boolean isCopilot = provider instanceof GithubCopilotAiProvider;
 
-            if (!mExpandedState.containsKey(pName)) {
-                mExpandedState.put(pName, isProviderActive || hasApiKey);
+            if (hasApiKey && !mExpandedState.containsKey(pName)) {
+                mExpandedState.put(pName, true);
             }
-            final boolean isExpanded = Boolean.TRUE.equals(mExpandedState.get(pName));
+            final boolean isExpanded = hasApiKey && Boolean.TRUE.equals(mExpandedState.get(pName));
 
-            // Main Card Container with Rounded Background
-            final LinearLayout card = new LinearLayout(context);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setPadding(20, 20, 20, 20);
+            View cardView = inflater.inflate(R.layout.item_model_provider_card, mCardsContainer, false);
+            cardView.setBackgroundResource(isProviderActive && hasApiKey
+                    ? R.drawable.bg_vibe_card_active
+                    : R.drawable.bg_vibe_card);
 
-            GradientDrawable cardBg = new GradientDrawable();
-            cardBg.setColor(Color.parseColor("#1E1E2E"));
-            cardBg.setCornerRadius(16f);
-            cardBg.setStroke(2, Color.parseColor(isProviderActive ? "#03DAC6" : "#2E2E3E"));
-            card.setBackground(cardBg);
+            View headerRow = cardView.findViewById(R.id.provider_header_row);
+            View iconTile = cardView.findViewById(R.id.provider_icon_tile);
+            ImageView iconView = cardView.findViewById(R.id.provider_icon);
+            TextView providerTitle = cardView.findViewById(R.id.provider_title);
+            View statusPill = cardView.findViewById(R.id.provider_status_pill);
+            View statusDot = cardView.findViewById(R.id.provider_status_dot);
+            TextView statusText = cardView.findViewById(R.id.provider_status_text);
+            TextView modelCountText = cardView.findViewById(R.id.provider_model_count);
+            Button btnAuth = cardView.findViewById(R.id.btn_provider_auth);
+            final ImageView chevron = cardView.findViewById(R.id.provider_chevron);
 
-            LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-            cardParams.setMargins(0, 0, 0, 24);
-            card.setLayoutParams(cardParams);
-
-            // Header Row (Expander, Title, Status Indicator, Key Icon Button)
-            LinearLayout headerRow = new LinearLayout(context);
-            headerRow.setOrientation(LinearLayout.HORIZONTAL);
-            headerRow.setGravity(Gravity.CENTER_VERTICAL);
-            headerRow.setLayoutParams(new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-
-            final TextView btnToggle = new TextView(context);
-            btnToggle.setText("❯");
-            btnToggle.setRotation(isExpanded ? 90 : 0);
-            btnToggle.setTextSize(16);
-            btnToggle.setTextColor(Color.parseColor("#BB86FC"));
-            btnToggle.setGravity(Gravity.CENTER);
-            btnToggle.setPadding(12, 8, 16, 8);
-
-            LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-            toggleParams.setMargins(8, 0, 16, 0);
-            toggleParams.gravity = Gravity.CENTER_VERTICAL;
-            btnToggle.setLayoutParams(toggleParams);
-
-            TextView providerTitle = new TextView(context);
-            providerTitle.setText(pName);
-            providerTitle.setTextColor(Color.parseColor("#BB86FC"));
-            providerTitle.setTextSize(18);
-            providerTitle.setTypeface(null, Typeface.BOLD);
-            LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f);
-            providerTitle.setLayoutParams(titleParams);
-
-            TextView apiKeyStatus = new TextView(context);
-            if (hasApiKey) {
-                apiKeyStatus.setText("● Active");
-                apiKeyStatus.setTextColor(Color.parseColor("#03DAC6"));
+            // Provider-specific icon tile styling
+            if ("Gemini".equalsIgnoreCase(pName)) {
+                iconTile.setBackgroundResource(R.drawable.bg_vibe_icon_tile_purple);
+                iconView.setImageResource(R.drawable.ic_reasoning_sparkle);
+            } else if ("Claude".equalsIgnoreCase(pName)) {
+                iconTile.setBackgroundResource(R.drawable.bg_vibe_icon_tile_purple);
+                iconView.setImageResource(R.drawable.ic_provider_claude);
+            } else if (isCopilot) {
+                iconTile.setBackgroundResource(R.drawable.bg_vibe_icon_tile_teal);
+                iconView.setImageResource(R.drawable.ic_github_logo);
+                iconView.setColorFilter(context.getColor(R.color.vibe_accent_teal), PorterDuff.Mode.SRC_IN);
             } else {
-                apiKeyStatus.setText("● Key Required");
-                apiKeyStatus.setTextColor(Color.parseColor("#CF6679"));
+                iconTile.setBackgroundResource(R.drawable.bg_vibe_icon_tile_teal);
+                iconView.setImageResource(R.drawable.ic_chat_sparkle);
             }
-            apiKeyStatus.setTextSize(12);
-            apiKeyStatus.setPadding(8, 0, 12, 0);
 
-            Button btnKey = new Button(context);
-            btnKey.setText("🔑");
-            btnKey.setTextSize(14);
-            btnKey.setPadding(16, 8, 16, 8);
+            providerTitle.setText(pName);
+            chevron.setVisibility(hasApiKey ? View.VISIBLE : View.GONE);
+            chevron.setRotation(isExpanded ? 180f : 0f);
 
-            GradientDrawable keyBtnBg = new GradientDrawable();
-            keyBtnBg.setColor(Color.parseColor("#2A2D3E"));
-            keyBtnBg.setCornerRadius(12f);
-            btnKey.setBackground(keyBtnBg);
-            btnKey.setTextColor(Color.parseColor("#FFFFFF"));
-
-            btnKey.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    showApiKeyDialog(context, pName);
+            // Status pill & auth button
+            if (hasApiKey) {
+                if (isProviderActive) {
+                    statusPill.setBackgroundResource(R.drawable.bg_status_pill_progress);
+                    statusDot.setBackgroundResource(R.drawable.dot_teal);
+                    statusText.setText(R.string.models_status_active);
+                    statusText.setTextColor(context.getColor(R.color.vibe_accent_teal));
+                } else {
+                    statusPill.setBackgroundResource(R.drawable.bg_status_pill_neutral);
+                    statusDot.setBackgroundResource(R.drawable.dot_teal);
+                    statusText.setText(R.string.models_status_connected);
+                    statusText.setTextColor(context.getColor(R.color.vibe_text_muted));
                 }
-            });
+                btnAuth.setText(R.string.models_btn_manage_key);
+                btnAuth.setBackgroundResource(R.drawable.bg_vibe_button_pill_muted);
+                btnAuth.setTextColor(context.getColor(R.color.vibe_text_muted));
+            } else {
+                statusPill.setBackgroundResource(R.drawable.bg_status_pill_error);
+                statusDot.setBackgroundResource(R.drawable.dot_error);
+                statusText.setText(R.string.models_status_key_required);
+                statusText.setTextColor(context.getColor(R.color.vibe_error_red));
 
-            LinearLayout.LayoutParams keyBtnParams = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
-            keyBtnParams.setMargins(8, 0, 0, 0);
-            btnKey.setLayoutParams(keyBtnParams);
-
-            headerRow.addView(btnToggle);
-            headerRow.addView(providerTitle);
-            headerRow.addView(apiKeyStatus);
-            headerRow.addView(btnKey);
-
-            card.addView(headerRow);
-
-            if (hasApiKey) {
-                TextView billingView = new TextView(context);
-                billingView.setText("💳 " + provider.getBillingInfo(apiKey));
-                billingView.setTextColor(Color.parseColor("#8E8EA0"));
-                billingView.setTextSize(11);
-                billingView.setPadding(0, 4, 0, 4);
-                card.addView(billingView);
+                btnAuth.setText(isCopilot ? R.string.models_btn_connect : R.string.models_btn_add_key);
+                btnAuth.setBackgroundResource(R.drawable.bg_vibe_button_pill_teal);
+                btnAuth.setTextColor(context.getColor(R.color.vibe_accent_teal));
             }
 
-            long usedTokens = router.getUsedTokens(context, pName);
-            long totalBudget = router.getTokenBudget(context, pName);
+            btnAuth.setOnClickListener(v -> showApiKeyDialog(context, pName));
+
+            // Billing & token budget strip (when configured)
+            View metaStrip = cardView.findViewById(R.id.provider_meta_strip);
+            TextView billingView = cardView.findViewById(R.id.provider_billing_info);
+            View budgetSection = cardView.findViewById(R.id.provider_budget_section);
+            TextView budgetLabel = cardView.findViewById(R.id.provider_budget_label);
+            View budgetFill = cardView.findViewById(R.id.provider_budget_fill);
+            View budgetEmpty = cardView.findViewById(R.id.provider_budget_empty);
 
             if (hasApiKey) {
+                metaStrip.setVisibility(View.VISIBLE);
+                billingView.setText(provider.getBillingInfo(apiKey));
+
                 provider.fetchBudgetInfo(apiKey, new AiProvider.BudgetCallback() {
                     @Override
                     public void onSuccess(AiProvider.BudgetInfo budgetInfo) {
@@ -225,97 +266,61 @@ public class ModelsFragment extends Fragment {
                     public void onError(String errorMessage) {
                     }
                 });
+
+                long usedTokens = router.getUsedTokens(context, pName);
+                long totalBudget = router.getTokenBudget(context, pName);
+                if (totalBudget > 0) {
+                    float usedRatio = Math.max(0f, Math.min(1f, (float) usedTokens / (float) totalBudget));
+                    budgetSection.setVisibility(View.VISIBLE);
+                    budgetLabel.setText(String.format(Locale.US, "%,d / %,d tokens used", usedTokens, totalBudget));
+
+                    int fillColor = context.getColor((usedRatio > 0.9f) ? R.color.vibe_error_red
+                            : (usedRatio > 0.7f) ? R.color.vibe_warn_amber
+                            : R.color.vibe_accent_teal);
+                    GradientDrawable fillDrawable = new GradientDrawable();
+                    fillDrawable.setColor(fillColor);
+                    fillDrawable.setCornerRadius(999f * density);
+                    budgetFill.setBackground(fillDrawable);
+
+                    LinearLayout.LayoutParams fillParams = (LinearLayout.LayoutParams) budgetFill.getLayoutParams();
+                    fillParams.weight = usedRatio;
+                    budgetFill.setLayoutParams(fillParams);
+
+                    LinearLayout.LayoutParams emptyParams = (LinearLayout.LayoutParams) budgetEmpty.getLayoutParams();
+                    emptyParams.weight = 1f - usedRatio;
+                    budgetEmpty.setLayoutParams(emptyParams);
+                } else {
+                    budgetSection.setVisibility(View.GONE);
+                }
+            } else {
+                metaStrip.setVisibility(View.GONE);
             }
 
-            if (hasApiKey && totalBudget > 0) {
-                long tokensLeft = Math.max(0, totalBudget - usedTokens);
-                float usedRatio = Math.max(0f, Math.min(1f, (float) usedTokens / (float) totalBudget));
+            // Expandable models section (only shown when provider has an API key / token)
+            final View modelsSection = cardView.findViewById(R.id.provider_models_section);
+            View loadingView = cardView.findViewById(R.id.provider_models_loading);
+            View modelsHeader = cardView.findViewById(R.id.provider_models_header);
+            LinearLayout modelsList = cardView.findViewById(R.id.provider_models_list);
 
-                LinearLayout budgetContainer = new LinearLayout(context);
-                budgetContainer.setOrientation(LinearLayout.VERTICAL);
-                budgetContainer.setPadding(0, 8, 0, 8);
+            modelsSection.setVisibility(isExpanded ? View.VISIBLE : View.GONE);
 
-                TextView budgetLabel = new TextView(context);
-                budgetLabel.setText(String.format("📊 %,d/%,d tokens used", usedTokens, totalBudget));
-                budgetLabel.setTextColor(Color.parseColor("#8E8EA0"));
-                budgetLabel.setTextSize(11);
-
-                LinearLayout barBg = new LinearLayout(context);
-                barBg.setBackgroundColor(Color.parseColor("#2E2E3E"));
-                LinearLayout.LayoutParams barBgParams = new LinearLayout.LayoutParams(MATCH_PARENT, 8);
-                barBgParams.setMargins(0, 4, 0, 4);
-                barBg.setLayoutParams(barBgParams);
-
-                View barFill = new View(context);
-                int fillColor = (usedRatio > 0.9f) ? Color.parseColor("#CF6679")
-                        : (usedRatio > 0.7f) ? Color.parseColor("#FFB74D")
-                        : Color.parseColor("#03DAC6");
-                barFill.setBackgroundColor(fillColor);
-                LinearLayout.LayoutParams fillParams = new LinearLayout.LayoutParams(0, MATCH_PARENT, usedRatio);
-                barFill.setLayoutParams(fillParams);
-
-                View barEmpty = new View(context);
-                LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(0, MATCH_PARENT, 1f - usedRatio);
-                barEmpty.setLayoutParams(emptyParams);
-
-                barBg.addView(barFill);
-                barBg.addView(barEmpty);
-
-                budgetContainer.addView(budgetLabel);
-                budgetContainer.addView(barBg);
-
-                card.addView(budgetContainer);
-            }
-
-            final LinearLayout modelsContainer = new LinearLayout(context);
-            modelsContainer.setOrientation(LinearLayout.VERTICAL);
-            modelsContainer.setPadding(0, 12, 0, 0);
-            modelsContainer.setVisibility(isExpanded ? View.VISIBLE : View.GONE);
-
-            View.OnClickListener toggleClickListener = new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (!hasApiKey) {
-                        showApiKeyDialog(context, pName);
-                    } else {
-                        boolean newExpandedState = modelsContainer.getVisibility() != View.VISIBLE;
-                        mExpandedState.put(pName, newExpandedState);
-                        modelsContainer.setVisibility(newExpandedState ? View.VISIBLE : View.GONE);
-                        btnToggle.setRotation(newExpandedState ? 90 : 0);
-                    }
+            View.OnClickListener toggleClickListener = v -> {
+                if (!hasApiKey) {
+                    showApiKeyDialog(context, pName);
+                } else {
+                    boolean newExpandedState = modelsSection.getVisibility() != View.VISIBLE;
+                    mExpandedState.put(pName, newExpandedState);
+                    modelsSection.setVisibility(newExpandedState ? View.VISIBLE : View.GONE);
+                    chevron.setRotation(newExpandedState ? 180f : 0f);
                 }
             };
-
-            btnToggle.setOnClickListener(toggleClickListener);
+            headerRow.setOnClickListener(toggleClickListener);
             providerTitle.setOnClickListener(toggleClickListener);
 
-            if (!hasApiKey) {
-                TextView noKeyWarning = new TextView(context);
-                if (pName.equalsIgnoreCase("GitHub Copilot")) {
-                    noKeyWarning.setText("⚠️ GitHub Copilot authentication required to view and select models.");
-                } else {
-                    noKeyWarning.setText("⚠️ API key required to view and select models for " + pName + ".");
-                }
-                noKeyWarning.setTextColor(Color.parseColor("#CF6679"));
-                noKeyWarning.setTextSize(13);
-                noKeyWarning.setPadding(12, 12, 12, 12);
-                noKeyWarning.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        showApiKeyDialog(context, pName);
-                    }
-                });
-                modelsContainer.addView(noKeyWarning);
-            } else {
+            if (hasApiKey) {
                 List<String> availableModels = provider.getAvailableModels();
                 if (availableModels.isEmpty()) {
-                    TextView loadingText = new TextView(context);
-                    loadingText.setText("Loading available models...");
-                    loadingText.setTextColor(Color.parseColor("#8E8EA0"));
-                    loadingText.setTextSize(13);
-                    loadingText.setPadding(12, 12, 12, 12);
-                    modelsContainer.addView(loadingText);
-
+                    loadingView.setVisibility(View.VISIBLE);
                     mModelsRefreshed.add(pName);
                     provider.fetchAvailableModels(apiKey, new AiProvider.ModelsCallback() {
                         @Override
@@ -334,6 +339,13 @@ public class ModelsFragment extends Fragment {
                         }
                     });
                 } else {
+                    int count = availableModels.size();
+                    modelCountText.setText(count == 1
+                            ? getString(R.string.models_count_single)
+                            : getString(R.string.models_count_plural, count));
+                    modelCountText.setVisibility(View.VISIBLE);
+                    modelsHeader.setVisibility(View.VISIBLE);
+
                     // getAvailableModels() falls back to the default model when nothing has been
                     // fetched yet, so refresh from the network once per session to get the real list.
                     if (!mModelsRefreshed.contains(pName)) {
@@ -367,7 +379,7 @@ public class ModelsFragment extends Fragment {
                     // Only one model is selected in the whole app: the active provider's. Other providers show none.
                     if (!isProviderActive) {
                         currentActiveModel = null;
-                    } else if (!hasMatch && !availableModels.isEmpty()) {
+                    } else if (!hasMatch) {
                         String defModel = provider.getDefaultModel();
                         if (defModel != null) {
                             for (String m : availableModels) {
@@ -385,87 +397,42 @@ public class ModelsFragment extends Fragment {
 
                     for (final String modelName : availableModels) {
                         final boolean isSelectedModel = isProviderActive && modelName.equalsIgnoreCase(currentActiveModel);
-                        final boolean isGloballyActive = isSelectedModel;
+                        View rowView = inflater.inflate(R.layout.item_model_row, modelsList, false);
 
-                        final LinearLayout modelRow = new LinearLayout(context);
-                        modelRow.setOrientation(LinearLayout.HORIZONTAL);
-                        modelRow.setGravity(Gravity.CENTER_VERTICAL);
-                        modelRow.setPadding(20, 16, 20, 16);
+                        View radioIndicator = rowView.findViewById(R.id.model_radio_indicator);
+                        View checkIcon = rowView.findViewById(R.id.model_check_icon);
+                        TextView modelTitle = rowView.findViewById(R.id.model_name);
+                        View activeBadge = rowView.findViewById(R.id.model_active_badge);
 
-                        GradientDrawable modelBg = new GradientDrawable();
-                        if (isSelectedModel) {
-                            modelBg.setColor(Color.parseColor("#25383C"));
-                            modelBg.setStroke(2, Color.parseColor("#03DAC6"));
-                        } else {
-                            modelBg.setColor(Color.parseColor("#181824"));
-                            modelBg.setStroke(1, Color.parseColor("#2E2E3E"));
-                        }
-                        modelBg.setCornerRadius(10f);
-                        modelRow.setBackground(modelBg);
-
-                        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-                        rowParams.setMargins(0, 8, 0, 8);
-                        modelRow.setLayoutParams(rowParams);
-
-                        TextView selectionBadge = new TextView(context);
-                        if (isSelectedModel) {
-                            selectionBadge.setText("✔");
-                            selectionBadge.setTextColor(Color.parseColor("#03DAC6"));
-                        } else {
-                            selectionBadge.setText("○");
-                            selectionBadge.setTextColor(Color.parseColor("#6E6E80"));
-                        }
-                        selectionBadge.setTextSize(16);
-                        selectionBadge.setTypeface(null, Typeface.BOLD);
-                        selectionBadge.setPadding(0, 0, 16, 0);
-
-                        TextView modelTitle = new TextView(context);
                         modelTitle.setText(modelName);
-                        modelTitle.setTextSize(14);
-                        modelTitle.setTextColor(Color.parseColor(isSelectedModel ? "#03DAC6" : "#E0E0E0"));
                         if (isSelectedModel) {
-                            modelTitle.setTypeface(null, Typeface.BOLD);
-                        }
-                        LinearLayout.LayoutParams titleTextParams = new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f);
-                        modelTitle.setLayoutParams(titleTextParams);
-
-                        if (isGloballyActive) {
-                            TextView activeChip = new TextView(context);
-                            activeChip.setText("ACTIVE");
-                            activeChip.setTextSize(10);
-                            activeChip.setTypeface(null, Typeface.BOLD);
-                            activeChip.setTextColor(Color.parseColor("#03DAC6"));
-                            activeChip.setPadding(12, 4, 12, 4);
-
-                            GradientDrawable chipBg = new GradientDrawable();
-                            chipBg.setColor(Color.parseColor("#102A29"));
-                            chipBg.setCornerRadius(8f);
-                            activeChip.setBackground(chipBg);
-
-                            modelRow.addView(selectionBadge);
-                            modelRow.addView(modelTitle);
-                            modelRow.addView(activeChip);
+                            rowView.setBackgroundResource(R.drawable.bg_model_row_selected);
+                            radioIndicator.setBackgroundResource(R.drawable.bg_model_radio_selected);
+                            checkIcon.setVisibility(View.VISIBLE);
+                            modelTitle.setTextColor(context.getColor(R.color.vibe_accent_teal));
+                            modelTitle.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                            activeBadge.setVisibility(View.VISIBLE);
                         } else {
-                            modelRow.addView(selectionBadge);
-                            modelRow.addView(modelTitle);
+                            rowView.setBackgroundResource(R.drawable.bg_model_row_unselected);
+                            radioIndicator.setBackgroundResource(R.drawable.bg_model_radio_unselected);
+                            checkIcon.setVisibility(View.GONE);
+                            modelTitle.setTextColor(context.getColor(R.color.vibe_text_primary));
+                            modelTitle.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+                            activeBadge.setVisibility(View.GONE);
                         }
 
-                        modelRow.setOnClickListener(new View.OnClickListener() {
-                            @Override
-                            public void onClick(View v) {
-                                AiRouter.getInstance().saveActiveSelection(context, pName, modelName);
-                                Toast.makeText(context, "Active model set: " + pName + " - " + modelName, Toast.LENGTH_SHORT).show();
-                                renderProviderCards(context);
-                            }
+                        rowView.setOnClickListener(v -> {
+                            AiRouter.getInstance().saveActiveSelection(context, pName, modelName);
+                            Toast.makeText(context, "Active model set: " + pName + " - " + modelName, Toast.LENGTH_SHORT).show();
+                            renderProviderCards(context);
                         });
 
-                        modelsContainer.addView(modelRow);
+                        modelsList.addView(rowView);
                     }
                 }
             }
 
-            card.addView(modelsContainer);
-            mCardsContainer.addView(card);
+            mCardsContainer.addView(cardView);
         }
     }
 
@@ -473,309 +440,184 @@ public class ModelsFragment extends Fragment {
         final AiProvider providerObj = AiRouter.getInstance().getProvider(providerName);
         if (providerObj == null) return;
 
-        LinearLayout layout = new LinearLayout(context);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(32, 24, 32, 24);
+        final boolean isCopilot = providerObj instanceof GithubCopilotAiProvider;
+        final GithubCopilotAiProvider copilotProvider = isCopilot ? (GithubCopilotAiProvider) providerObj : null;
 
-        final EditText input = new EditText(context);
-        input.setHint(providerName.equalsIgnoreCase("GitHub Copilot") ? "GitHub Token (gho_...)" : "Enter " + providerName + " API Key");
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        View dialogView = LayoutInflater.from(context).inflate(R.layout.dialog_provider_auth, null);
+
+        TextView titleView = dialogView.findViewById(R.id.dialog_auth_title);
+        TextView subtitleView = dialogView.findViewById(R.id.dialog_auth_subtitle);
+        View copilotSection = dialogView.findViewById(R.id.dialog_copilot_section);
+        final VibeButton btnLoginGithub = dialogView.findViewById(R.id.btn_login_github);
+        final View codeContainer = dialogView.findViewById(R.id.dialog_device_code_container);
+        final TextView userCodeText = dialogView.findViewById(R.id.txt_device_user_code);
+        final Button btnCopyOpenBrowser = dialogView.findViewById(R.id.btn_copy_open_browser);
+        final TextView statusText = dialogView.findViewById(R.id.txt_device_status);
+        final EditText input = dialogView.findViewById(R.id.edit_provider_key);
+        final ProgressBar progressBar = dialogView.findViewById(R.id.dialog_auth_progress);
+        final TextView errorTextView = dialogView.findViewById(R.id.dialog_auth_error);
+        final TextView btnRemove = dialogView.findViewById(R.id.btn_dialog_remove);
+        final Button btnCancel = dialogView.findViewById(R.id.btn_dialog_cancel);
+        final Button btnSave = dialogView.findViewById(R.id.btn_dialog_save);
+
+        titleView.setText(getString(R.string.models_dialog_title, providerName));
+        subtitleView.setText(isCopilot
+                ? getString(R.string.models_dialog_subtitle_copilot)
+                : getString(R.string.models_dialog_subtitle_api, providerName));
+        input.setHint(isCopilot
+                ? getString(R.string.models_dialog_hint_copilot)
+                : getString(R.string.models_dialog_hint_api, providerName));
 
         String currentKey = mDbHelper != null ? mDbHelper.getApiKey(providerName) : "";
-        if (!TextUtils.isEmpty(currentKey)) {
+        boolean hasExistingKey = !TextUtils.isEmpty(currentKey);
+        if (hasExistingKey) {
             input.setText(currentKey);
+            btnRemove.setVisibility(View.VISIBLE);
         }
 
-        final ProgressBar progressBar = new ProgressBar(context);
-        progressBar.setVisibility(View.GONE);
+        AlertDialog.Builder builder = new AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert);
+        builder.setView(dialogView);
+        final AlertDialog dialog = builder.create();
 
-        final TextView errorTextView = new TextView(context);
-        errorTextView.setTextColor(Color.parseColor("#CF6679"));
-        errorTextView.setTextSize(12);
-        errorTextView.setPadding(0, 12, 0, 0);
-        errorTextView.setVisibility(View.GONE);
+        if (copilotProvider != null) {
+            copilotSection.setVisibility(View.VISIBLE);
+            ImageView ghIcon = btnLoginGithub.findViewById(R.id.vibe_button_icon);
+            if (ghIcon != null) {
+                ghIcon.setColorFilter(context.getColor(R.color.vibe_bg_canvas), PorterDuff.Mode.SRC_IN);
+            }
 
-        AlertDialog.Builder builder = new AlertDialog.Builder(context);
-        builder.setTitle(providerName + " Login");
+            dialog.setOnDismissListener(d -> copilotProvider.cancelPendingPoll());
 
-        if (providerObj instanceof GithubCopilotAiProvider) {
-            final GithubCopilotAiProvider copilotProvider = (GithubCopilotAiProvider) providerObj;
+            btnLoginGithub.setOnClickListener(v -> {
+                copilotProvider.cancelPendingPoll();
+                btnLoginGithub.setEnabled(false);
+                progressBar.setVisibility(View.VISIBLE);
+                errorTextView.setVisibility(View.GONE);
 
+                copilotProvider.requestDeviceCode(new GithubCopilotAiProvider.DeviceCodeCallback() {
+                    @Override
+                    public void onSuccess(final GithubCopilotAiProvider.DeviceCodeResponse response) {
+                        progressBar.setVisibility(View.GONE);
+                        codeContainer.setVisibility(View.VISIBLE);
+                        userCodeText.setText(response.userCode);
 
+                        final String verificationUri = response.verificationUri;
+                        View.OnClickListener openBrowserAction = view -> {
+                            ClipboardManager clipboard = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+                            if (clipboard != null) {
+                                ClipData clip = ClipData.newPlainText("GitHub User Code", response.userCode);
+                                clipboard.setPrimaryClip(clip);
+                            }
+                            Toast.makeText(context, "Code " + response.userCode + " copied! Paste in browser.", Toast.LENGTH_LONG).show();
+                            try {
+                                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(verificationUri));
+                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                context.startActivity(intent);
+                            } catch (Exception e) {
+                                Toast.makeText(context, "Unable to launch browser: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                            }
+                        };
 
-            final Button btnLoginGithub = new Button(context);
-            btnLoginGithub.setText("🔐 Login with GitHub");
-            btnLoginGithub.setTextColor(Color.WHITE);
-            btnLoginGithub.setTextSize(14);
-            btnLoginGithub.setTypeface(null, Typeface.BOLD);
+                        btnCopyOpenBrowser.setOnClickListener(openBrowserAction);
+                        openBrowserAction.onClick(null);
+                        statusText.setText("Code " + response.userCode + " copied! Authorizing on GitHub...");
 
-            GradientDrawable btnBg = new GradientDrawable();
-            btnBg.setColor(Color.parseColor("#2A2D3E"));
-            btnBg.setCornerRadius(12f);
-            btnLoginGithub.setBackground(btnBg);
-            btnLoginGithub.setPadding(24, 16, 24, 16);
-            layout.addView(btnLoginGithub);
-
-            final LinearLayout codeContainer = new LinearLayout(context);
-            codeContainer.setOrientation(LinearLayout.VERTICAL);
-            codeContainer.setPadding(16, 16, 16, 16);
-            codeContainer.setVisibility(View.GONE);
-
-            GradientDrawable codeBg = new GradientDrawable();
-            codeBg.setColor(Color.parseColor("#161B22"));
-            codeBg.setCornerRadius(12f);
-            codeBg.setStroke(2, Color.parseColor("#30363D"));
-            codeContainer.setBackground(codeBg);
-
-            LinearLayout.LayoutParams codeBoxParams = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
-            codeBoxParams.setMargins(0, 16, 0, 16);
-            codeContainer.setLayoutParams(codeBoxParams);
-
-            final TextView userCodeText = new TextView(context);
-            userCodeText.setTextSize(22);
-            userCodeText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-            userCodeText.setTextColor(Color.parseColor("#58A6FF"));
-            userCodeText.setGravity(Gravity.CENTER);
-            userCodeText.setPadding(8, 12, 8, 12);
-            codeContainer.addView(userCodeText);
-
-            final Button btnCopyOpenChrome = new Button(context);
-            btnCopyOpenChrome.setText("📋 Copy Code & Open Chrome");
-            btnCopyOpenChrome.setTextColor(Color.WHITE);
-            btnCopyOpenChrome.setTextSize(13);
-
-            GradientDrawable copyBtnBg = new GradientDrawable();
-            copyBtnBg.setColor(Color.parseColor("#1F6FEB"));
-            copyBtnBg.setCornerRadius(8f);
-            btnCopyOpenChrome.setBackground(copyBtnBg);
-            codeContainer.addView(btnCopyOpenChrome);
-
-            final TextView statusText = new TextView(context);
-            statusText.setText("Waiting for authorization on GitHub...");
-            statusText.setTextColor(Color.parseColor("#8B949E"));
-            statusText.setTextSize(12);
-            statusText.setGravity(Gravity.CENTER);
-            statusText.setPadding(0, 12, 0, 0);
-            codeContainer.addView(statusText);
-
-            layout.addView(codeContainer);
-
-            TextView labelOr = new TextView(context);
-            labelOr.setText("— OR PASTE TOKEN MANUALLY —");
-            labelOr.setTextColor(Color.parseColor("#8B949E"));
-            labelOr.setTextSize(11);
-            labelOr.setGravity(Gravity.CENTER);
-            labelOr.setPadding(0, 20, 0, 8);
-            layout.addView(labelOr);
-
-            layout.addView(input);
-            layout.addView(progressBar);
-            layout.addView(errorTextView);
-
-            builder.setView(layout);
-            builder.setPositiveButton("Save", null);
-            builder.setNegativeButton("Cancel", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialog, int which) {
-                    copilotProvider.cancelPendingPoll();
-                    dialog.cancel();
-                }
-            });
-
-            final AlertDialog dialog = builder.create();
-            dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
-                @Override
-                public void onDismiss(DialogInterface dialogInterface) {
-                    copilotProvider.cancelPendingPoll();
-                }
-            });
-            dialog.show();
-
-            final Button positiveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-
-            btnLoginGithub.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    copilotProvider.cancelPendingPoll();
-                    btnLoginGithub.setEnabled(false);
-                    progressBar.setVisibility(View.VISIBLE);
-                    errorTextView.setVisibility(View.GONE);
-
-                    copilotProvider.requestDeviceCode(new GithubCopilotAiProvider.DeviceCodeCallback() {
-                        @Override
-                        public void onSuccess(final GithubCopilotAiProvider.DeviceCodeResponse response) {
-                            progressBar.setVisibility(View.GONE);
-                            codeContainer.setVisibility(View.VISIBLE);
-                            userCodeText.setText(response.userCode);
-
-                            final String verificationUri = response.verificationUri;
-
-                            View.OnClickListener openChromeAction = new View.OnClickListener() {
-                                @Override
-                                public void onClick(View v) {
-                                    ClipboardManager clipboard = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
-                                    if (clipboard != null) {
-                                        ClipData clip = ClipData.newPlainText("GitHub User Code", response.userCode);
-                                        clipboard.setPrimaryClip(clip);
-                                    }
-                                    Toast.makeText(context, "Code " + response.userCode + " copied! Paste in Chrome.", Toast.LENGTH_LONG).show();
-
-                                    try {
-                                        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(verificationUri));
-                                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                                        context.startActivity(intent);
-                                    } catch (Exception e) {
-                                        Toast.makeText(context, "Unable to launch browser: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-                                    }
-                                };
-                            };
-
-                            btnCopyOpenChrome.setOnClickListener(openChromeAction);
-
-                            openChromeAction.onClick(null);
-
-                            statusText.setText("Code " + response.userCode + " copied! Authorizing on GitHub...");
-
-                            copilotProvider.pollAccessToken(response.deviceCode, response.interval, new GithubCopilotAiProvider.TokenPollCallback() {
-                                @Override
-                                public void onSuccess(String accessToken) {
-                                    if (mDbHelper != null) {
-                                        mDbHelper.saveApiKey(providerName, accessToken);
-                                    }
-                                    input.setText(accessToken);
-                                    Toast.makeText(context, "GitHub Copilot Authenticated Successfully! 🎉", Toast.LENGTH_LONG).show();
-                                    renderProviderCards(context);
-                                    dialog.dismiss();
+                        copilotProvider.pollAccessToken(response.deviceCode, response.interval, new GithubCopilotAiProvider.TokenPollCallback() {
+                            @Override
+                            public void onSuccess(String accessToken) {
+                                if (mDbHelper != null) {
+                                    mDbHelper.saveApiKey(providerName, accessToken);
                                 }
+                                input.setText(accessToken);
+                                Toast.makeText(context, "GitHub Copilot Authenticated Successfully!", Toast.LENGTH_LONG).show();
+                                renderProviderCards(context);
+                                dialog.dismiss();
+                            }
 
-                                @Override
-                                public void onError(String errorMessage) {
-                                    btnLoginGithub.setEnabled(true);
-                                    errorTextView.setText(errorMessage);
-                                    errorTextView.setVisibility(View.VISIBLE);
-                                    statusText.setText("Authentication failed or expired.");
-                                }
-                            });
-                        }
-
-                        @Override
-                        public void onError(String errorMessage) {
-                            btnLoginGithub.setEnabled(true);
-                            progressBar.setVisibility(View.GONE);
-                            errorTextView.setText(errorMessage);
-                            errorTextView.setVisibility(View.VISIBLE);
-                        }
-                    });
-                }
-            });
-
-            positiveButton.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    final String key = input.getText().toString().trim();
-                    if (TextUtils.isEmpty(key)) {
-                        if (mDbHelper != null) {
-                            mDbHelper.saveApiKey(providerName, "");
-                        }
-                        renderProviderCards(context);
-                        Toast.makeText(context, providerName + " Token removed", Toast.LENGTH_SHORT).show();
-                        dialog.dismiss();
-                        return;
+                            @Override
+                            public void onError(String errorMessage) {
+                                btnLoginGithub.setEnabled(true);
+                                errorTextView.setText(errorMessage);
+                                errorTextView.setVisibility(View.VISIBLE);
+                                statusText.setText("Authentication failed or expired.");
+                            }
+                        });
                     }
 
-                    progressBar.setVisibility(View.VISIBLE);
-                    errorTextView.setVisibility(View.GONE);
-                    input.setEnabled(false);
-                    positiveButton.setEnabled(false);
-
-                    providerObj.validateKey(key, new AiProvider.ValidationCallback() {
-                        @Override
-                        public void onSuccess(List<String> models) {
-                            if (mDbHelper != null) {
-                                mDbHelper.saveApiKey(providerName, key);
-                                AiRouter.getInstance().saveCachedModels(context, providerName, models);
-                            }
-                            renderProviderCards(context);
-                            Toast.makeText(context, providerName + " Authenticated & Saved!", Toast.LENGTH_SHORT).show();
-                            dialog.dismiss();
-                        }
-
-                        @Override
-                        public void onError(String errorMessage) {
-                            progressBar.setVisibility(View.GONE);
-                            input.setEnabled(true);
-                            positiveButton.setEnabled(true);
-                            errorTextView.setText(errorMessage);
-                            errorTextView.setVisibility(View.VISIBLE);
-                        }
-                    });
-                }
-            });
-
-        } else {
-            layout.addView(input);
-            layout.addView(progressBar);
-            layout.addView(errorTextView);
-
-            builder.setView(layout);
-            builder.setPositiveButton("Save", null);
-            builder.setNegativeButton("Cancel", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialog, int which) {
-                    dialog.cancel();
-                }
-            });
-
-            final AlertDialog dialog = builder.create();
-            dialog.show();
-
-            Button positiveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-            positiveButton.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    final String key = input.getText().toString().trim();
-                    if (TextUtils.isEmpty(key)) {
-                        if (mDbHelper != null) {
-                            mDbHelper.saveApiKey(providerName, "");
-                        }
-                        renderProviderCards(context);
-                        Toast.makeText(context, providerName + " API Key removed", Toast.LENGTH_SHORT).show();
-                        dialog.dismiss();
-                        return;
+                    @Override
+                    public void onError(String errorMessage) {
+                        btnLoginGithub.setEnabled(true);
+                        progressBar.setVisibility(View.GONE);
+                        errorTextView.setText(errorMessage);
+                        errorTextView.setVisibility(View.VISIBLE);
                     }
+                });
+            });
+        }
 
-                    progressBar.setVisibility(View.VISIBLE);
-                    errorTextView.setVisibility(View.GONE);
-                    input.setEnabled(false);
-                    positiveButton.setEnabled(false);
+        btnRemove.setOnClickListener(v -> {
+            if (copilotProvider != null) copilotProvider.cancelPendingPoll();
+            if (mDbHelper != null) {
+                mDbHelper.saveApiKey(providerName, "");
+            }
+            renderProviderCards(context);
+            Toast.makeText(context, providerName + (isCopilot ? " Token removed" : " API Key removed"), Toast.LENGTH_SHORT).show();
+            dialog.dismiss();
+        });
 
-                    LogViewerService.getInstance().i(TAG, "Starting validation for " + providerName + " API Key...");
+        btnCancel.setOnClickListener(v -> {
+            if (copilotProvider != null) copilotProvider.cancelPendingPoll();
+            dialog.cancel();
+        });
 
-                    providerObj.validateKey(key, new AiProvider.ValidationCallback() {
-                        @Override
-                        public void onSuccess(List<String> models) {
-                            if (mDbHelper != null) {
-                                mDbHelper.saveApiKey(providerName, key);
-                                AiRouter.getInstance().saveCachedModels(context, providerName, models);
-                                LogViewerService.getInstance().i(TAG, providerName + " API Key validated and saved to SQLite DB.");
-                            }
-                            renderProviderCards(context);
-                            Toast.makeText(context, providerName + " API Key validated & saved!", Toast.LENGTH_SHORT).show();
-                            dialog.dismiss();
-                        }
+        btnSave.setOnClickListener(v -> {
+            final String key = input.getText().toString().trim();
+            if (TextUtils.isEmpty(key)) {
+                if (mDbHelper != null) {
+                    mDbHelper.saveApiKey(providerName, "");
+                }
+                renderProviderCards(context);
+                Toast.makeText(context, providerName + (isCopilot ? " Token removed" : " API Key removed"), Toast.LENGTH_SHORT).show();
+                dialog.dismiss();
+                return;
+            }
 
-                        @Override
-                        public void onError(String errorMessage) {
-                            progressBar.setVisibility(View.GONE);
-                            input.setEnabled(true);
-                            positiveButton.setEnabled(true);
-                            errorTextView.setText(errorMessage);
-                            errorTextView.setVisibility(View.VISIBLE);
-                            LogViewerService.getInstance().w(TAG, providerName + " API Key validation error: " + errorMessage);
-                        }
-                    });
+            progressBar.setVisibility(View.VISIBLE);
+            errorTextView.setVisibility(View.GONE);
+            input.setEnabled(false);
+            btnSave.setEnabled(false);
+
+            LogViewerService.getInstance().i(TAG, "Starting validation for " + providerName + " API Key...");
+
+            providerObj.validateKey(key, new AiProvider.ValidationCallback() {
+                @Override
+                public void onSuccess(List<String> models) {
+                    if (mDbHelper != null) {
+                        mDbHelper.saveApiKey(providerName, key);
+                        AiRouter.getInstance().saveCachedModels(context, providerName, models);
+                        LogViewerService.getInstance().i(TAG, providerName + " API Key validated and saved to SQLite DB.");
+                    }
+                    renderProviderCards(context);
+                    Toast.makeText(context, providerName + (isCopilot ? " Authenticated & Saved!" : " API Key validated & saved!"), Toast.LENGTH_SHORT).show();
+                    dialog.dismiss();
+                }
+
+                @Override
+                public void onError(String errorMessage) {
+                    progressBar.setVisibility(View.GONE);
+                    input.setEnabled(true);
+                    btnSave.setEnabled(true);
+                    errorTextView.setText(errorMessage);
+                    errorTextView.setVisibility(View.VISIBLE);
+                    LogViewerService.getInstance().w(TAG, providerName + " API Key validation error: " + errorMessage);
                 }
             });
+        });
+
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         }
     }
 }

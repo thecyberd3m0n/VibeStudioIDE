@@ -18,14 +18,14 @@
             android:fillColor="#121212"
             android:pathData="M0,-14 A5,5 0 1,1 0,-4 A5,5 0 1,1 0,-14 Z"/>
         <path
-            android:fillColor="#A374FF"
+            android:fillColor="@color/vibe_accent_purple"
             android:pathData="M-5,22 h10 v9 h-10 z"/>
         <path
-            android:fillColor="#A374FF"
+            android:fillColor="@color/vibe_accent_purple"
             android:fillAlpha="0.6"
             android:pathData="M-5,35 h10 v9 h-10 z"/>
         <path
-            android:fillColor="#A374FF"
+            android:fillColor="@color/vibe_accent_purple"
             android:fillAlpha="0.3"
             android:pathData="M-5,48 h10 v9 h-10 z"/>
     </group>

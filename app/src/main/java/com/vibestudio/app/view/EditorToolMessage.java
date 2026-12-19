@@ -78,9 +78,11 @@ public class EditorToolMessage extends BaseToolMessageView {
                         int removedLines = Math.max(0, end - start + 1);
 
                         String lineRange = (start == end) ? " [line " + start + "]" : " [lines " + start + "-" + end + "]";
+                        String addHex = String.format("#%06X", 0xFFFFFF & getContext().getColor(R.color.vibe_accent_teal));
+                        String delHex = String.format("#%06X", 0xFFFFFF & getContext().getColor(R.color.vibe_error_red));
                         String diffHtml = "Updated " + path + lineRange + " ("
-                                + "<font color=\"#34E5C0\">+" + addedLines + "</font>, "
-                                + "<font color=\"#F87171\">-" + removedLines + "</font>)";
+                                + "<font color=\"" + addHex + "\">+" + addedLines + "</font>, "
+                                + "<font color=\"" + delHex + "\">-" + removedLines + "</font>)";
 
                         formattedContent = parseHtml(diffHtml);
 
@@ -91,9 +93,11 @@ public class EditorToolMessage extends BaseToolMessageView {
                         int addedLines = content.isEmpty() ? 0 : content.split("\r?\n", -1).length;
                         int removedLines = 0;
 
+                        String addHex = String.format("#%06X", 0xFFFFFF & getContext().getColor(R.color.vibe_accent_teal));
+                        String delHex = String.format("#%06X", 0xFFFFFF & getContext().getColor(R.color.vibe_error_red));
                         String diffHtml = "Updated " + path + " [at line " + line + "] ("
-                                + "<font color=\"#34E5C0\">+" + addedLines + "</font>, "
-                                + "<font color=\"#F87171\">-" + removedLines + "</font>)";
+                                + "<font color=\"" + addHex + "\">+" + addedLines + "</font>, "
+                                + "<font color=\"" + delHex + "\">-" + removedLines + "</font>)";
 
                         formattedContent = parseHtml(diffHtml);
 

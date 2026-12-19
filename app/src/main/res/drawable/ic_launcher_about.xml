@@ -7,17 +7,17 @@
     <path
         android:pathData="M12,2a10,10 0,1 0,0 20a10,10 0,1 0,0 -20z"
         android:strokeWidth="1.8"
-        android:strokeColor="#A374FF"
+        android:strokeColor="@color/vibe_accent_purple"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
     <path
         android:pathData="M12,16v-4"
         android:strokeWidth="1.8"
-        android:strokeColor="#A374FF"
+        android:strokeColor="@color/vibe_accent_purple"
         android:strokeLineCap="round" />
     <path
         android:pathData="M12,8h0.01"
         android:strokeWidth="2.2"
-        android:strokeColor="#A374FF"
+        android:strokeColor="@color/vibe_accent_purple"
         android:strokeLineCap="round" />
 </vector>

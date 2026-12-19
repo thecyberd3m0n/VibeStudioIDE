@@ -16,7 +16,7 @@
             android:layout_marginEnd="8dp"
             android:fontFamily="monospace"
             android:text="@string/onboarding_pty_prompt"
-            android:textColor="#A374FF"
+            android:textColor="@color/vibe_accent_purple"
             android:textSize="13sp"
             android:textStyle="bold" />
 
@@ -27,7 +27,7 @@
             android:fontFamily="@font/poppins_semibold"
             android:includeFontPadding="false"
             android:text="@string/onboarding_pty_title"
-            android:textColor="#E6EAF2"
+            android:textColor="@color/vibe_text_primary"
             android:textSize="13sp" />
 
         <View
@@ -89,7 +89,7 @@
                 android:layout_width="7dp"
                 android:layout_height="14dp"
                 android:layout_marginTop="6dp"
-                android:background="#34E5C0" />
+                android:background="@color/vibe_accent_teal" />
         </LinearLayout>
     </ScrollView>
 

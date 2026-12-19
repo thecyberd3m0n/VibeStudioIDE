@@ -49,7 +49,7 @@ public class ToolActivityGroupView extends LinearLayout {
 
         TextView tvTitle = new TextView(context);
         tvTitle.setText(R.string.chat_tool_activity_title);
-        tvTitle.setTextColor(Color.parseColor("#34E5C0"));
+        tvTitle.setTextColor(context.getColor(R.color.vibe_accent_teal));
         tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         tvTitle.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         tvTitle.setLetterSpacing(0.10f);
