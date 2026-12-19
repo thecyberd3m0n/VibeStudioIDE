@@ -509,7 +509,7 @@ public class ChatSession {
         for (McpTool tool : mMcpClientManager.getActiveTools()) {
             String name = tool.getName();
             if (!toolPolicy.isEnforced() || McpClientManager.isMetaTool(name)
-                    || McpClientManager.isTaskCompleteTool(name) || toolPolicy.isAllowed(name)) {
+                    || McpClientManager.isTaskCompleteTool(name) || McpClientManager.TOOL_SLEEP.equalsIgnoreCase(name) || toolPolicy.isAllowed(name)) {
                 tools.add(tool);
             }
         }
@@ -603,7 +603,7 @@ public class ChatSession {
         }
 
         // 1b. Active agent's tool allow-list
-        if (toolPolicy.isEnforced() && !McpClientManager.isMetaTool(toolName) && !toolPolicy.isAllowed(toolName)) {
+        if (toolPolicy.isEnforced() && !McpClientManager.isMetaTool(toolName) && !McpClientManager.TOOL_SLEEP.equalsIgnoreCase(toolName) && !toolPolicy.isAllowed(toolName)) {
             String blockedMsg = "Error: Tool '" + toolName + "' is not permitted for agent '" + activeAgent.getName()
                     + "' (restricted by its 'tools' list). Use only permitted tools or answer without it.";
             recordBlockedToolCall(modelAuthor, turnCall, callText, toolName, args, blockedMsg);

@@ -5,7 +5,6 @@ import com.vibestudio.app.db.DatabaseHelper;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.system.Os;
@@ -19,26 +18,22 @@ import com.vibestudio.app.logging.CrashHandler;
 import com.vibestudio.app.logging.SessionLogger;
 import com.vibestudio.app.service.LogViewerService;
 import com.vibestudio.app.service.TerminalService;
-import java.util.Collections;
-import java.util.HashSet;
 
 import java.io.File;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class TerminalSessionManager {
 
@@ -71,6 +66,7 @@ public class TerminalSessionManager {
     private final Map<TerminalSession, Object> mSessionLocks = new WeakHashMap<>();
     private final Map<TerminalSession, TerminalView> mViews = new WeakHashMap<>();
     private final Map<TerminalSession, SessionLogger> mLoggers = Collections.synchronizedMap(new WeakHashMap<>());
+    private final Map<TerminalSession, File> mRcFiles = new ConcurrentHashMap<>();
 
     private Object getSessionLock(TerminalSession session) {
         synchronized (mSessionLocks) {
@@ -225,6 +221,8 @@ public class TerminalSessionManager {
                     if (finishedLogger != null) {
                         finishedLogger.exit("Session finished (exit status " + finishedSession.getExitStatus() + ")");
                     }
+                    File rc = mRcFiles.remove(finishedSession);
+                    if (rc != null) rc.delete();
                     synchronized (TerminalSessionManager.this) {
                         mViews.remove(finishedSession);
                         mActiveSessions.remove(finishedSession);
@@ -316,12 +314,13 @@ public class TerminalSessionManager {
             SessionLogger startedLogger = mLoggers.get(session);
             if (startedLogger != null) {
                 startedLogger.event("Session started (pid=" + session.getPid() + ")");
-                // Plain tty echo instead of readline redraws, so the PTY log shows each command verbatim.
-                File rcFile = new File(tmpDir, ".vibe_rc_" + session.mHandle);
-                mRcFiles.put(session, rcFile);
-                byte[] noEditing = ("set +o emacs +o vi; PROMPT_COMMAND='echo $? > /tmp/.vibe_rc_" + session.mHandle + "'\n").getBytes(StandardCharsets.UTF_8);
-                session.write(noEditing, 0, noEditing.length);
             }
+            File rcFile = new File(tmpDir, ".vibe_rc_" + session.mHandle);
+            mRcFiles.put(session, rcFile);
+            byte[] rcHook = ((managed ? "set +o emacs +o vi; " : "")
+                    + "PROMPT_COMMAND='echo $? > /tmp/.vibe_rc_" + session.mHandle + "'\n")
+                    .getBytes(StandardCharsets.UTF_8);
+            session.write(rcHook, 0, rcHook.length);
 
             mActiveSessions.add(session);
             TerminalService.start(context);
@@ -843,8 +842,6 @@ public class TerminalSessionManager {
     /**
      * Waits for a pattern to appear in terminal transcript output or until session completes / times out.
      */
-    private final java.util.Map<TerminalSession, File> mRcFiles = new java.util.concurrent.ConcurrentHashMap<>();
-
     public String waitForTerminalOutput(TerminalSession session, String pattern, int timeoutS) {
         if (session == null || !session.isRunning()) {
             return "ERROR: terminal session is not running.";
@@ -941,6 +938,8 @@ public class TerminalSessionManager {
         if (session == null) return;
         mViews.remove(session);
         mActiveSessions.remove(session);
+        File rc = mRcFiles.remove(session);
+        if (rc != null) rc.delete();
         try {
             session.finishIfRunning();
         } catch (Exception ignored) {}

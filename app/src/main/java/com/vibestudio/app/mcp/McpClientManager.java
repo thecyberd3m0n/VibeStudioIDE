@@ -35,6 +35,7 @@ public class McpClientManager {
     public static final String META_TOOL_GET_SKILL_SCHEMA = "get_skill_schema";
 
     public static final String TOOL_TASK_COMPLETE = "task_complete";
+    public static final String TOOL_SLEEP = "sleep";
 
     public static boolean isTaskCompleteTool(String toolName) {
         return TOOL_TASK_COMPLETE.equalsIgnoreCase(toolName);
@@ -112,6 +113,9 @@ public class McpClientManager {
         if (isMetaTool(toolName)) {
             return formatMetaToolCall(args);
         }
+        if (TOOL_SLEEP.equalsIgnoreCase(toolName)) {
+            return formatSleepToolCall(args);
+        }
         McpServer server = findServerForTool(toolName);
         if (server != null) {
             try {
@@ -122,6 +126,15 @@ public class McpClientManager {
             } catch (Exception ignored) {}
         }
         return null;
+    }
+
+    private CharSequence formatSleepToolCall(JSONObject args) {
+        int seconds = args != null ? args.optInt("seconds", args.optInt("duration", args.optInt("time", 1))) : 1;
+        String reason = args != null ? args.optString("reason", "").trim() : "";
+        if (!reason.isEmpty()) {
+            return "Sleeping for " + seconds + "s: " + reason;
+        }
+        return "Sleeping for " + seconds + "s...";
     }
 
     private CharSequence formatMetaToolCall(JSONObject args) {
@@ -260,6 +273,10 @@ public class McpClientManager {
         tools.add(buildMetaTool());
         tools.add(McpTool.builder(TOOL_TASK_COMPLETE, "Call when the user's request is fully done, or when you need input from the user. This ends the agent loop.")
                 .addProperty("summary", PropertyType.STRING, "Final message shown to the user: what was done, or the question you need answered.", false)
+                .build());
+        tools.add(McpTool.builder(TOOL_SLEEP, "Pause execution for a specified duration in seconds (e.g. waiting for a background task or dev server to start up).")
+                .addProperty("seconds", PropertyType.INTEGER, "Duration to sleep in seconds (1 to 60).", true)
+                .addProperty("reason", PropertyType.STRING, "Optional short reason for sleeping.", false)
                 .build());
         for (McpServer server : getSortedServers()) {
             if (server.isLazy() && !isSkillLoaded(server.getName())) continue;
@@ -458,6 +475,9 @@ public class McpClientManager {
             if (isMetaTool(toolName)) {
                 return executeMetaToolGetSkillSchema(args, context);
             }
+            if (TOOL_SLEEP.equalsIgnoreCase(toolName)) {
+                return executeSleepTool(args);
+            }
 
             Map<String, Object> arguments = jsonObjectToMap(args);
 
@@ -475,6 +495,25 @@ public class McpClientManager {
         } catch (Exception e) {
             return McpToolResult.error("Exception executing tool: " + e.getMessage()).toJsonObject();
         }
+    }
+
+    private JSONObject executeSleepTool(JSONObject args) {
+        int seconds = 1;
+        if (args != null) {
+            seconds = args.optInt("seconds", args.optInt("duration", args.optInt("time", 1)));
+        }
+        if (seconds < 1) seconds = 1;
+        if (seconds > 60) seconds = 60;
+        String reason = args != null ? args.optString("reason", "").trim() : "";
+        try {
+            Thread.sleep(seconds * 1000L);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return McpToolResult.error("Sleep interrupted: " + e.getMessage()).toJsonObject();
+        }
+        String message = "Slept for " + seconds + " second" + (seconds == 1 ? "" : "s") + "."
+                + (reason.isEmpty() ? "" : " Reason: " + reason);
+        return McpToolResult.success(message).toJsonObject();
     }
 
     private JSONObject executeMetaToolGetSkillSchema(JSONObject args, Context context) {
