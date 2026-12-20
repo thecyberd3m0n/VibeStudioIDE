@@ -33,6 +33,20 @@ add_repo nodesource https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key "h
 add_repo adoptium https://packages.adoptium.net/artifactory/api/gpg/key/public "https://packages.adoptium.net/artifactory/deb $SUITE main"
 add_repo microsoft https://packages.microsoft.com/keys/microsoft.asc "https://packages.microsoft.com/debian/12/prod $SUITE main"
 
+# Bake systemctl and journalctl replacements into the rootfs image for PRoot service compatibility
+BASE_URL="https://raw.githubusercontent.com/gdraheim/docker-systemctl-replacement/master/files/docker"
+if [ -f "$R/usr/bin/systemctl" ]; then
+  mv "$R/usr/bin/systemctl" "$R/usr/bin/systemctl.orig"
+fi
+curl -fsSL --retry 3 "$BASE_URL/systemctl3.py" -o "$R/usr/bin/systemctl"
+chmod 0755 "$R/usr/bin/systemctl"
+
+if [ -f "$R/usr/bin/journalctl" ]; then
+  mv "$R/usr/bin/journalctl" "$R/usr/bin/journalctl.orig"
+fi
+curl -fsSL --retry 3 "$BASE_URL/journalctl3.py" -o "$R/usr/bin/journalctl"
+chmod 0755 "$R/usr/bin/journalctl"
+
 # Validate all configured HTTPS repos & keys during build, then wipe cached APT lists before packing
 # (bookworm-security InRelease expires ~7 days after signing and must never be shipped inside .rfs).
 chroot "$R" apt-get update

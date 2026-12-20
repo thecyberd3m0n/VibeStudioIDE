@@ -71,6 +71,8 @@ jobs:
           sudo chroot v ssh-keygen -? 2>&1 | head -1 || true
           sudo chroot v python3 --version
           sudo chroot v pip3 --version
+          sudo chroot v systemctl --version || true
+          sudo chroot v journalctl --version || true
           sudo chroot v apt-get --version | head -1
           (cd out && sha256sum -c *.sha256)
           sudo umount v/proc v/dev
