@@ -872,7 +872,7 @@ public class TerminalSessionManager {
             // Early exit: shell prompt is back and last command exited 0 (rc written by PROMPT_COMMAND).
             if (System.currentTimeMillis() - startMs > 600 && rcFile != null) {
                 String last = current.substring(current.lastIndexOf('\n') + 1).trim();
-                if (last.matches("dev@localhost:.*\\$")) {
+                if (last.matches(".*dev@localhost:.*\\$")) {
                     try {
                         String rc = new String(Files.readAllBytes(rcFile.toPath()), StandardCharsets.UTF_8).trim();
                         if ("0".equals(rc)) {
