@@ -1,16 +1,16 @@
 #!/bin/bash
-# Migration 003: install docker-systemctl-replacement (systemctl and journalctl) & dbus
+# Migration 003: install docker-systemctl-replacement (systemctl and journalctl), systemd & dbus
 # Uses dpkg-divert so package updates (e.g. apt install systemd) do not overwrite replacements.
 # Runs as (fake) root inside the Debian rootfs. Idempotent.
 set -eu
 
 BASE_URL="https://raw.githubusercontent.com/gdraheim/docker-systemctl-replacement/master/files/docker"
 
-# 1. Ensure dbus is present and runtime directories exist
-if ! command -v dbus-daemon >/dev/null 2>&1; then
-  apt-get update && apt-get install -y dbus || true
+# 1. Ensure systemd and dbus are present and runtime directories exist
+if ! dpkg -s systemd >/dev/null 2>&1 || ! command -v dbus-daemon >/dev/null 2>&1; then
+  apt-get update && apt-get install -y systemd systemd-sysv dbus || true
 fi
-mkdir -p /run/dbus /var/run/dbus
+mkdir -p /run/dbus /var/run/dbus /var/log
 
 # 2. Divert systemctl and journalctl binaries so dpkg doesn't overwrite them
 if ! dpkg-divert --list /usr/bin/systemctl | grep -q "local diversion"; then
