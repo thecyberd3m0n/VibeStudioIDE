@@ -55,6 +55,17 @@ echo "D-Bus system socket did not appear: $SOCKET" >&2
 exit 1
 EOF
 chmod 0755 "$R/usr/local/sbin/vibestudio-start-dbus"
+cat > "$R/etc/profile.d/vibestudio-dbus.sh" <<'EOF'
+if [ -z "${VIBESTUDIO_DBUS_STARTED:-}" ] && [ ! -S /run/dbus/system_bus_socket ]; then
+  export VIBESTUDIO_DBUS_STARTED=1
+  if [ "$(id -u)" -eq 0 ]; then
+    /usr/local/sbin/vibestudio-start-dbus >/dev/null 2>&1 || true
+  elif command -v sudo >/dev/null 2>&1; then
+    sudo /usr/local/sbin/vibestudio-start-dbus >/dev/null 2>&1 || true
+  fi
+fi
+EOF
+chmod 0644 "$R/etc/profile.d/vibestudio-dbus.sh"
 
 # Developer tool repos (NodeSource Node 22, Adoptium Temurin, Microsoft dotnet). Keys are fetched HERE, on the CI host,
 # and baked into the image, so the app never downloads or runs anything at onboarding. Failure here fails the build.

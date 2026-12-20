@@ -20,14 +20,4 @@ mkdir -p /etc/apt/apt.conf.d
 echo 'DPkg::Post-Invoke { "chmod 4755 /usr/bin/sudo 2>/dev/null || true"; };' > /etc/apt/apt.conf.d/99vibestudio-sudo
 id dev
 
-echo "[vibestudio-bootstrap] Starting system D-Bus..."
-if [ -x /usr/local/sbin/vibestudio-start-dbus ]; then
-  /usr/local/sbin/vibestudio-start-dbus
-else
-  mkdir -p /run/dbus /var/run/dbus
-  if [ ! -S /run/dbus/system_bus_socket ]; then
-    dbus-daemon --system --fork --nopidfile </dev/null >/dev/null 2>&1
-  fi
-fi
-
 echo "[vibestudio-bootstrap] Environment setup completed!"
