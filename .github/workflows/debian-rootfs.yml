@@ -9,6 +9,9 @@ on:
       rev:
         description: 'rootfs revision'
         default: '1'
+      version:
+        description: 'release version suffix (empty = app/build.gradle versionName)'
+        required: false
   push:
     branches: [ 'main' ]
     tags: [ 'rootfs-v*' ]
@@ -29,9 +32,13 @@ jobs:
 
       - name: Resolve version and rootfs release tag
         id: version
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+          if [ -n "$REQUESTED_VERSION" ]; then
+            VERSION="$REQUESTED_VERSION"
+          elif [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
             VERSION=$(grep -E 'versionName\s+"[^"]+"' app/build.gradle | head -n 1 | cut -d'"' -f2)
           else
             VERSION="${GITHUB_REF_NAME#rootfs-v}"

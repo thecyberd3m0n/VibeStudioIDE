@@ -30,6 +30,32 @@ chmod 0755 "$R/usr/sbin/policy-rc.d"
 
 mkdir -p "$R/run/dbus" "$R/var/run/dbus" "$R/var/log"
 
+# PRoot does not provide systemd as PID 1. Start the system D-Bus daemon directly when the
+# Debian environment is initialized instead of relying on systemd service notifications.
+install -d -m 0755 "$R/usr/local/sbin"
+cat > "$R/usr/local/sbin/vibestudio-start-dbus" <<'EOF'
+#!/bin/sh
+set -eu
+
+SOCKET=/run/dbus/system_bus_socket
+if [ -S "$SOCKET" ]; then
+  exit 0
+fi
+
+mkdir -p /run/dbus /var/run/dbus
+rm -f "$SOCKET"
+dbus-daemon --system --fork --nopidfile
+
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  [ -S "$SOCKET" ] && exit 0
+  sleep 0.1
+done
+
+echo "D-Bus system socket did not appear: $SOCKET" >&2
+exit 1
+EOF
+chmod 0755 "$R/usr/local/sbin/vibestudio-start-dbus"
+
 # Developer tool repos (NodeSource Node 22, Adoptium Temurin, Microsoft dotnet). Keys are fetched HERE, on the CI host,
 # and baked into the image, so the app never downloads or runs anything at onboarding. Failure here fails the build.
 # Then `apt update && apt install nodejs temurin-21-jdk dotnet-sdk-10.0` works right away on the device.
