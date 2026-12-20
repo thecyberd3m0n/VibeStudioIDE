@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.4.10]
+## [0.4.11]
 ### Added
 - **MCP Sleep Tool**: Added dedicated `sleep` tool support to the MCP execution engine for delayed execution workflows.
 - **Per-Branch Debug APK Artifacts**: Added `branch-debug-apk` CI workflow to generate automatic per-branch debug test APK artifacts.
@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **R8 SnakeYAML Crash in Scoped Chat**: Resolved `ExceptionInInitializerError` and `NullPointerException` caused by R8 obfuscation of SnakeYAML classes during scoped chat initialization.
+- **Termux `libtalloc` 2.6.0 Dependency Update**: Updated `bootstrap-checksums.properties` URLs and SHA-256 hashes to `libtalloc` 2.6.0 following upstream Termux package repository mirror updates.
 
 ## [0.4.9]
 ### Changed
