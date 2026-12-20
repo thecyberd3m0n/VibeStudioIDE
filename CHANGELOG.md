@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.12]
+### Fixed
+- **Clean Interactive Shell Prompt**: Restricted `PROMPT_COMMAND` exit-code tracking hook to managed and MCP terminal sessions so interactive user terminals open with a clean shell prompt.
+
 ## [0.4.11]
 ### Added
 - **MCP Sleep Tool**: Added dedicated `sleep` tool support to the MCP execution engine for delayed execution workflows.

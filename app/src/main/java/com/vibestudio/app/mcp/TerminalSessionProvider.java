@@ -17,7 +17,7 @@ public class TerminalSessionProvider implements ToolSessionProvider {
 
     @Override
     public Object createSessionHandle(Context context) {
-        return TerminalSessionManager.getInstance().createSession(context);
+        return TerminalSessionManager.getInstance().createSession(context, null, "terminal_mcp");
     }
 
     @Override

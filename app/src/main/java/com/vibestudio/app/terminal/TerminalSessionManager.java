@@ -315,12 +315,13 @@ public class TerminalSessionManager {
             if (startedLogger != null) {
                 startedLogger.event("Session started (pid=" + session.getPid() + ")");
             }
-            File rcFile = new File(tmpDir, ".vibe_rc_" + session.mHandle);
-            mRcFiles.put(session, rcFile);
-            byte[] rcHook = ((managed ? "set +o emacs +o vi; " : "")
-                    + "PROMPT_COMMAND='echo $? > /tmp/.vibe_rc_" + session.mHandle + "'\n")
-                    .getBytes(StandardCharsets.UTF_8);
-            session.write(rcHook, 0, rcHook.length);
+            if (managed) {
+                File rcFile = new File(tmpDir, ".vibe_rc_" + session.mHandle);
+                mRcFiles.put(session, rcFile);
+                byte[] rcHook = ("set +o emacs +o vi; PROMPT_COMMAND='echo $? > /tmp/.vibe_rc_" + session.mHandle + "'\n")
+                        .getBytes(StandardCharsets.UTF_8);
+                session.write(rcHook, 0, rcHook.length);
+            }
 
             mActiveSessions.add(session);
             TerminalService.start(context);
