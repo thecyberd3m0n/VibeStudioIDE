@@ -95,8 +95,8 @@ jobs:
           sudo chroot v python3 --version
           sudo chroot v pip3 --version
           sudo chroot v dpkg-query -W -f='${Package} ${Version}\n' dbus systemd systemd-sysv
-          sudo chroot v dpkg-query -L dbus | grep -Fx '/usr/bin/dbus-daemon'
-          sudo chroot v dpkg-query -L systemd | grep -E '/(usr/)?lib/systemd/systemd$'
+          sudo chroot v test -x /usr/bin/dbus-daemon
+          sudo chroot v test -x /lib/systemd/systemd
           sudo chroot v systemctl --version || true
           sudo chroot v journalctl --version || true
           sudo chroot v apt-get --version | head -1
