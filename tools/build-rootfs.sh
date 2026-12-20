@@ -9,7 +9,7 @@ MIRROR="https://deb.debian.org/debian"; [ -n "$SNAP" ] && MIRROR="https://snapsh
 IDE_PKGS="git,openssh-client,ca-certificates,bash,coreutils,findutils,grep,sed,diffutils,patch,procps,curl,less"
 # Base "Linux distro" experience only. Languages, JDK, compilers, build tools etc. are NOT bundled:
 # they stay one `apt install` away (HTTPS sources + GPG keys are shipped).
-DISTRO_PKGS="python3,python3-pip,python3-venv,apt,dpkg,sudo,locales,bash-completion,man-db,nano,vim-tiny,wget,file,gawk,tar,gzip,xz-utils,zstd,unzip,zip,iproute2,iputils-ping,less,slirp4netns,rootlesskit,passt"
+DISTRO_PKGS="python3,python3-pip,python3-venv,apt,dpkg,sudo,locales,bash-completion,man-db,nano,vim-tiny,wget,file,gawk,tar,gzip,xz-utils,zstd,unzip,zip,iproute2,iputils-ping,less,slirp4netns,rootlesskit,passt,dbus"
 PKGS="$IDE_PKGS,$DISTRO_PKGS"
 R="$(mktemp -d)"; mkdir -p "$OUT"
 debootstrap --arch="$ARCH" --variant=minbase --include="$PKGS" "$SUITE" "$R" "$MIRROR"
@@ -21,7 +21,7 @@ deb https://deb.debian.org/debian $SUITE-updates main contrib non-free-firmware
 deb https://security.debian.org/debian-security $SUITE-security main contrib non-free-firmware
 SRC
 # Developer tool repos (NodeSource Node 22, Adoptium Temurin, Microsoft dotnet). Keys are fetched HERE, on the CI host,
-# and baked into the image, so the app never downloads or runs anything at onboarding. Failure here fails the build.
+# and baked into the image, so the app never downloads or runs anything at onboardhttps://docs.docker.com/engine/install/debian/ing. Failure here fails the build.
 # Then `apt update && apt install nodejs temurin-21-jdk dotnet-sdk-10.0` works right away on the device.
 install -d -m 0755 "$R/etc/apt/keyrings" "$R/etc/apt/sources.list.d"
 add_repo() { # name, key-url, apt-line
