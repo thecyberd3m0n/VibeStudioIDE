@@ -9,7 +9,7 @@ MIRROR="https://deb.debian.org/debian"; [ -n "$SNAP" ] && MIRROR="https://snapsh
 IDE_PKGS="git,openssh-client,ca-certificates,bash,coreutils,findutils,grep,sed,diffutils,patch,procps,curl,less"
 # Base "Linux distro" experience only. Languages, JDK, compilers, build tools etc. are NOT bundled:
 # they stay one `apt install` away (HTTPS sources + GPG keys are shipped).
-DISTRO_PKGS="python3,python3-pip,python3-venv,apt,dpkg,sudo,locales,bash-completion,man-db,nano,vim-tiny,wget,file,gawk,tar,gzip,xz-utils,zstd,unzip,zip,iproute2,iputils-ping,less"
+DISTRO_PKGS="python3,python3-pip,python3-venv,apt,dpkg,sudo,locales,bash-completion,man-db,nano,vim-tiny,wget,file,gawk,tar,gzip,xz-utils,zstd,unzip,zip,iproute2,iputils-ping,less,slirp4netns,rootlesskit,passt"
 PKGS="$IDE_PKGS,$DISTRO_PKGS"
 R="$(mktemp -d)"; mkdir -p "$OUT"
 debootstrap --arch="$ARCH" --variant=minbase --include="$PKGS" "$SUITE" "$R" "$MIRROR"
