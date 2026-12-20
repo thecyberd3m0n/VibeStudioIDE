@@ -26,7 +26,7 @@ if [ -x /usr/local/sbin/vibestudio-start-dbus ]; then
 else
   mkdir -p /run/dbus /var/run/dbus
   if [ ! -S /run/dbus/system_bus_socket ]; then
-    dbus-daemon --system --fork --nopidfile
+    dbus-daemon --system --fork --nopidfile </dev/null >/dev/null 2>&1
   fi
 fi
 

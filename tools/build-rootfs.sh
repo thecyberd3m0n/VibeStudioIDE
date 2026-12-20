@@ -44,7 +44,7 @@ fi
 
 mkdir -p /run/dbus /var/run/dbus
 rm -f "$SOCKET"
-dbus-daemon --system --fork --nopidfile
+dbus-daemon --system --fork --nopidfile </dev/null >/dev/null 2>&1
 
 for i in 1 2 3 4 5 6 7 8 9 10; do
   [ -S "$SOCKET" ] && exit 0
