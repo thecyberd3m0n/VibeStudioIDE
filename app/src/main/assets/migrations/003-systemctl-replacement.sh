@@ -1,37 +1,35 @@
 #!/bin/bash
 # Migration 003: install docker-systemctl-replacement (systemctl and journalctl)
-# Makes systemctl and journalctl transparently parse unit files and manage services in PRoot.
+# Uses dpkg-divert so package updates (e.g. apt install systemd) do not overwrite replacements.
 # Runs as (fake) root inside the Debian rootfs. Idempotent.
 set -eu
 
 BASE_URL="https://raw.githubusercontent.com/gdraheim/docker-systemctl-replacement/master/files/docker"
 
-# 1. Install systemctl replacement if not already active
-SYSTEMCTL_TARGET="/usr/bin/systemctl"
-if ! grep -q "docker-systemctl-replacement" "$SYSTEMCTL_TARGET" 2>/dev/null; then
-  if [ -f "$SYSTEMCTL_TARGET" ] && [ ! -f "${SYSTEMCTL_TARGET}.orig" ]; then
-    mv "$SYSTEMCTL_TARGET" "${SYSTEMCTL_TARGET}.orig"
-  fi
-  if command -v wget >/dev/null 2>&1; then
-    wget -qO "$SYSTEMCTL_TARGET" "$BASE_URL/systemctl3.py"
-  elif command -v curl >/dev/null 2>&1; then
-    curl -fsSL "$BASE_URL/systemctl3.py" -o "$SYSTEMCTL_TARGET"
-  fi
-  chmod 755 "$SYSTEMCTL_TARGET"
+# 1. Divert systemctl and journalctl binaries so dpkg doesn't overwrite them
+if ! dpkg-divert --list /usr/bin/systemctl | grep -q "local diversion"; then
+  dpkg-divert --local --rename --add /usr/bin/systemctl || true
+fi
+if ! dpkg-divert --list /usr/bin/journalctl | grep -q "local diversion"; then
+  dpkg-divert --local --rename --add /usr/bin/journalctl || true
 fi
 
-# 2. Install journalctl replacement if not already active
-JOURNALCTL_TARGET="/usr/bin/journalctl"
-if ! grep -q "docker-systemctl-replacement" "$JOURNALCTL_TARGET" 2>/dev/null; then
-  if [ -f "$JOURNALCTL_TARGET" ] && [ ! -f "${JOURNALCTL_TARGET}.orig" ]; then
-    mv "$JOURNALCTL_TARGET" "${JOURNALCTL_TARGET}.orig"
-  fi
-  if command -v wget >/dev/null 2>&1; then
-    wget -qO "$JOURNALCTL_TARGET" "$BASE_URL/journalctl3.py"
-  elif command -v curl >/dev/null 2>&1; then
-    curl -fsSL "$BASE_URL/journalctl3.py" -o "$JOURNALCTL_TARGET"
-  fi
-  chmod 755 "$JOURNALCTL_TARGET"
+# 2. Install systemctl replacement
+SYSTEMCTL_TARGET="/usr/bin/systemctl"
+if command -v wget >/dev/null 2>&1; then
+  wget -qO "$SYSTEMCTL_TARGET" "$BASE_URL/systemctl3.py"
+elif command -v curl >/dev/null 2>&1; then
+  curl -fsSL "$BASE_URL/systemctl3.py" -o "$SYSTEMCTL_TARGET"
 fi
+chmod 755 "$SYSTEMCTL_TARGET"
+
+# 3. Install journalctl replacement
+JOURNALCTL_TARGET="/usr/bin/journalctl"
+if command -v wget >/dev/null 2>&1; then
+  wget -qO "$JOURNALCTL_TARGET" "$BASE_URL/journalctl3.py"
+elif command -v curl >/dev/null 2>&1; then
+  curl -fsSL "$BASE_URL/journalctl3.py" -o "$JOURNALCTL_TARGET"
+fi
+chmod 755 "$JOURNALCTL_TARGET"
 
 echo "[migration 003] done"
