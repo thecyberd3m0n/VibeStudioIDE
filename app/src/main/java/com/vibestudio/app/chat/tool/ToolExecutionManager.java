@@ -191,6 +191,8 @@ public class ToolExecutionManager {
             McpServer server = mMcpClientManager.findServerForTool(toolName);
             if (server != null) {
                 formattedText = server.prepareToolCall(toolName, args, context, tracker);
+            } else {
+                formattedText = mMcpClientManager.formatToolCall(toolName, args);
             }
         }
 

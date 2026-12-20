@@ -158,6 +158,7 @@ public class NativeToolsScenarioTest {
         assertTrue(names.contains("file_list_directory"));
         assertTrue(names.contains("get_skill_schema"));
         assertTrue(names.contains("task_complete"));
+        assertTrue(names.contains("sleep"));
         String system = mProvider.systemInstruction(0);
         assertTrue(system.startsWith("BASE-INSTRUCTION"));
         assertFalse(system.contains("meta_tool"));
@@ -187,6 +188,7 @@ public class NativeToolsScenarioTest {
         assertTrue(names.contains("file_list_directory"));
         assertTrue(names.contains("get_skill_schema"));
         assertTrue(names.contains("task_complete"));
+        assertTrue(names.contains("sleep"));
         assertFalse(names.contains("file_delete"));
         assertFalse(names.contains("execute_command"));
     }
