@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.10]
+### Added
+- **MCP Sleep Tool**: Added dedicated `sleep` tool support to the MCP execution engine for delayed execution workflows.
+- **Per-Branch Debug APK Artifacts**: Added `branch-debug-apk` CI workflow to generate automatic per-branch debug test APK artifacts.
+
+### Changed
+- **Models & Settings UI Redesign**: Redesigned the Models screen with provider cards and model selection lists, updated Settings UI, unified color palette, and added disconnected status indication in Chat.
+- **Early Shell Return in `terminal_wait`**: Updated `terminal_wait` tool to detect shell prompt restoration and return early with exit status or tail logs, eliminating idle wait timeouts.
+
+### Fixed
+- **R8 SnakeYAML Crash in Scoped Chat**: Resolved `ExceptionInInitializerError` and `NullPointerException` caused by R8 obfuscation of SnakeYAML classes during scoped chat initialization.
+
 ## [0.4.9]
 ### Changed
 - **Foreground Service Type (`specialUse`)**: Switched `TerminalService` from `FOREGROUND_SERVICE_DATA_SYNC` to `FOREGROUND_SERVICE_SPECIAL_USE` (with `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` declaration and API 34+ `startForeground` guard) to support long-running Debian terminal sessions and dev servers without the Android 15+ 6-hour `dataSync` timeout.
