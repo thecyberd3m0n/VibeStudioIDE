@@ -76,7 +76,7 @@ jobs:
           fi
           mkdir v && sudo tar -xzf "out/debian-rootfs-${{ matrix.arch }}.rfs" -C v
           # Invariant 2: verify no plain http:// Debian repository URLs remain
-          if grep -RE 'http://(deb|security)\.debian\.org' v/etc/apt/sources.list v/etc/apt/sources.list.d/; then
+          if sudo grep -RE 'http://(deb|security)\.debian\.org' v/etc/apt/sources.list v/etc/apt/sources.list.d/; then
             echo "ERROR: Plain HTTP Debian APT source found" >&2
             exit 1
           fi
