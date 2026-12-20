@@ -20,6 +20,16 @@ deb https://deb.debian.org/debian $SUITE main contrib non-free-firmware
 deb https://deb.debian.org/debian $SUITE-updates main contrib non-free-firmware
 deb https://security.debian.org/debian-security $SUITE-security main contrib non-free-firmware
 SRC
+
+# Prevent init script invocations during chroot/proot apt installs
+cat > "$R/usr/sbin/policy-rc.d" <<'EOF'
+#!/bin/sh
+exit 101
+EOF
+chmod 0755 "$R/usr/sbin/policy-rc.d"
+
+mkdir -p "$R/run/dbus" "$R/var/run/dbus" "$R/var/log"
+
 # Developer tool repos (NodeSource Node 22, Adoptium Temurin, Microsoft dotnet). Keys are fetched HERE, on the CI host,
 # and baked into the image, so the app never downloads or runs anything at onboarding. Failure here fails the build.
 # Then `apt update && apt install nodejs temurin-21-jdk dotnet-sdk-10.0` works right away on the device.
@@ -37,7 +47,9 @@ add_repo microsoft https://packages.microsoft.com/keys/microsoft.asc "https://pa
 # Use dpkg-divert inside chroot so future apt installs (e.g. apt install systemd) do not overwrite them
 BASE_URL="https://raw.githubusercontent.com/gdraheim/docker-systemctl-replacement/master/files/docker"
 chroot "$R" dpkg-divert --local --rename --add /usr/bin/systemctl || true
+chroot "$R" dpkg-divert --local --rename --add /bin/systemctl || true
 chroot "$R" dpkg-divert --local --rename --add /usr/bin/journalctl || true
+chroot "$R" dpkg-divert --local --rename --add /bin/journalctl || true
 
 curl -fsSL --retry 3 "$BASE_URL/systemctl3.py" -o "$R/usr/bin/systemctl"
 chmod 0755 "$R/usr/bin/systemctl"

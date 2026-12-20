@@ -1,10 +1,8 @@
 #!/bin/bash
-# Migration 004: preinstall slirp4netns, rootlesskit, and passt for user-space networking
-# Runs as (fake) root inside the Debian rootfs. Idempotent.
+# Migration 004: user-space networking runtime directories
+# Note: CI rootfs build (tools/build-rootfs.sh) pre-installs slirp4netns, rootlesskit, and passt directly into the rootfs.
 set -eu
 
-if ! command -v slirp4netns >/dev/null 2>&1; then
-  apt-get update && apt-get install -y slirp4netns rootlesskit passt
-fi
+mkdir -p /run/user/1000
 
 echo "[migration 004] done"
