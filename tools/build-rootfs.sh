@@ -21,7 +21,7 @@ deb https://deb.debian.org/debian $SUITE-updates main contrib non-free-firmware
 deb https://security.debian.org/debian-security $SUITE-security main contrib non-free-firmware
 SRC
 # Developer tool repos (NodeSource Node 22, Adoptium Temurin, Microsoft dotnet). Keys are fetched HERE, on the CI host,
-# and baked into the image, so the app never downloads or runs anything at onboardhttps://docs.docker.com/engine/install/debian/ing. Failure here fails the build.
+# and baked into the image, so the app never downloads or runs anything at onboarding. Failure here fails the build.
 # Then `apt update && apt install nodejs temurin-21-jdk dotnet-sdk-10.0` works right away on the device.
 install -d -m 0755 "$R/etc/apt/keyrings" "$R/etc/apt/sources.list.d"
 add_repo() { # name, key-url, apt-line

@@ -31,10 +31,14 @@ import com.vibestudio.app.R;
 import com.vibestudio.app.git.GitManager;
 import com.vibestudio.app.service.LogViewerService;
 import com.vibestudio.app.logging.SessionLogger;
+import com.vibestudio.app.terminal.TerminalSessionManager;
 import com.vibestudio.app.util.FontUtils;
 import com.vibestudio.app.view.LogLineAdapter;
 import com.vibestudio.app.view.LogSelectionController;
 
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -46,6 +50,7 @@ public class LogViewerFragment extends Fragment implements LogViewerService.OnLo
     private enum Mode {
         PROCESS_LIST,
         GLOBAL_LOGCAT,
+        SYSTEM_JOURNAL,
         SESSION_CHANNEL
     }
 
@@ -101,8 +106,8 @@ public class LogViewerFragment extends Fragment implements LogViewerService.OnLo
                 Context context = getContext();
                 if (context != null && mLogAdapter != null) {
                     ClipboardManager clipboard = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
-                    String label = mCurrentMode == Mode.GLOBAL_LOGCAT || mCurrentChannel == null
-                            ? "VibeStudio Logcat" : "VibeStudio " + mCurrentChannel.getLabel();
+                    String label = mCurrentMode == Mode.GLOBAL_LOGCAT || mCurrentMode == Mode.SYSTEM_JOURNAL || mCurrentChannel == null
+                            ? "VibeStudio Logs" : "VibeStudio " + mCurrentChannel.getLabel();
                     ClipData clip = ClipData.newPlainText(label, mLogAdapter.getAllText());
                     if (clipboard != null) {
                         clipboard.setPrimaryClip(clip);
@@ -116,6 +121,8 @@ public class LogViewerFragment extends Fragment implements LogViewerService.OnLo
             mBtnClear.setOnClickListener(v -> {
                 if (mCurrentMode == Mode.GLOBAL_LOGCAT) {
                     mLogService.clear();
+                } else if (mCurrentMode == Mode.SYSTEM_JOURNAL) {
+                    if (mLogAdapter != null) mLogAdapter.clear();
                 } else if (mCurrentMode == Mode.SESSION_CHANNEL && mCurrentChannel != null) {
                     mCurrentChannel.clear();
                 }
@@ -129,7 +136,7 @@ public class LogViewerFragment extends Fragment implements LogViewerService.OnLo
     @Override
     public void onStart() {
         super.onStart();
-        if (mCurrentMode == Mode.GLOBAL_LOGCAT || mCurrentMode == Mode.SESSION_CHANNEL) {
+        if (mCurrentMode == Mode.GLOBAL_LOGCAT || mCurrentMode == Mode.SYSTEM_JOURNAL || mCurrentMode == Mode.SESSION_CHANNEL) {
             reloadCurrentLogDetail();
             attachListeners();
         }
@@ -159,13 +166,20 @@ public class LogViewerFragment extends Fragment implements LogViewerService.OnLo
 
         Context context = getContext();
 
-        // 1. Global Logcat Process Entry
+        // 1. SYSTEM SECTION
+        addSectionHeader(context, "SYSTEM SERVICES & LOGS");
+
         int globalPid = Process.myPid();
-        String globalPath = context.getFilesDir() != null ? context.getFilesDir().getAbsolutePath() : "App Process";
-        addProcessCard(context, "Global Logcat", "System & app stdout/stderr (~10KB max)",
+        String globalPath = context.getFilesDir() != null ? context.getFilesDir().getAbsolutePath() : "App Sandbox";
+        addProcessCard(context, "Global Logcat", "Android system & app stdout/stderr (~10KB max)",
                 globalPid, globalPath, true, () -> openLogDetail(Mode.GLOBAL_LOGCAT));
 
-        // 2. One entry per managed PTY session; GitManager registers its channel on first use.
+        addProcessCard(context, "System Journal (journalctl)", "Debian background services, systemctl & daemon logs",
+                1, "/var/log", true, () -> openLogDetail(Mode.SYSTEM_JOURNAL));
+
+        // 2. MANAGED PROCESSES SECTION
+        addSectionHeader(context, "MANAGED PROCESSES & PTYs");
+
         GitManager.getInstance().getGitLogger();
         for (SessionLogger channel : mLogService.getChannels()) {
             boolean isGit = GitManager.GIT_SESSION_LABEL.equals(channel.getLabel());
@@ -179,6 +193,16 @@ public class LogViewerFragment extends Fragment implements LogViewerService.OnLo
                         openLogDetail(Mode.SESSION_CHANNEL);
                     });
         }
+    }
+
+    private void addSectionHeader(Context context, String title) {
+        TextView tvHeader = new TextView(context);
+        tvHeader.setText(title);
+        tvHeader.setTextColor(Color.parseColor("#BB86FC"));
+        tvHeader.setTextSize(11);
+        tvHeader.setTypeface(FontUtils.getMonospaceTypeface(context), Typeface.BOLD);
+        tvHeader.setPadding(4, 16, 4, 12);
+        mLlProcessContainer.addView(tvHeader);
     }
 
     private void addProcessCard(Context context, String label, String description,
@@ -292,6 +316,16 @@ public class LogViewerFragment extends Fragment implements LogViewerService.OnLo
                 mLogAdapter.setLines(mLogService.getLogList());
             }
             scrollToBottom();
+        } else if (mCurrentMode == Mode.SYSTEM_JOURNAL) {
+            if (mTvLogDetailTitle != null) {
+                mTvLogDetailTitle.setText("System Journal (journalctl)");
+            }
+            if (mLogAdapter != null) {
+                List<String> loadingMsg = new ArrayList<>();
+                loadingMsg.add("[system] Fetching system journal logs via journalctl...");
+                mLogAdapter.setLines(loadingMsg);
+            }
+            fetchSystemJournalLogs();
         } else if (mCurrentMode == Mode.SESSION_CHANNEL && mCurrentChannel != null) {
             if (mTvLogDetailTitle != null) {
                 mTvLogDetailTitle.setText(mCurrentChannel.getLabel());
@@ -302,6 +336,70 @@ public class LogViewerFragment extends Fragment implements LogViewerService.OnLo
             }
             scrollToBottom();
         }
+    }
+
+    private void fetchSystemJournalLogs() {
+        Context context = getContext();
+        if (context == null) return;
+
+        new Thread(() -> {
+            List<String> logs = new ArrayList<>();
+            try {
+                File filesDir = context.getApplicationContext().getFilesDir();
+                File libDir = new File(context.getApplicationInfo().nativeLibraryDir);
+                File deb = new File(filesDir, "debian-fs");
+
+                if (!deb.exists()) {
+                    logs.add("[system] Debian rootfs not installed yet.");
+                } else {
+                    TerminalSessionManager.prepareProotShim(context);
+                    File prootTmp = new File(filesDir, "proot-tmp");
+                    if (!prootTmp.exists()) {
+                        prootTmp.mkdirs();
+                    }
+
+                    ProcessBuilder pb = new ProcessBuilder(
+                            new File(libDir, "libproot.so").getPath(),
+                            "-0",
+                            "--link2symlink",
+                            "-r", deb.getPath(),
+                            "-b", "/dev",
+                            "-b", "/proc",
+                            "-b", "/sys",
+                            "-w", "/home/dev",
+                            "journalctl", "-n", "200", "--no-pager"
+                    );
+                    pb.environment().put("PATH", "/usr/local/bin:/usr/bin:/bin");
+                    pb.environment().put("HOME", "/home/dev");
+                    pb.environment().put("PROOT_LOADER", new File(libDir, "libprootloader.so").getAbsolutePath());
+                    pb.environment().put("PROOT_TMP_DIR", prootTmp.getAbsolutePath());
+                    pb.environment().put("PROOT_OWNER_DB", new File(filesDir, "proot-owners.db").getAbsolutePath());
+                    pb.redirectErrorStream(true);
+
+                    java.lang.Process process = pb.start();
+                    try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                        String lineStr;
+                        while ((lineStr = reader.readLine()) != null) {
+                            logs.add(lineStr);
+                        }
+                    }
+                    process.waitFor();
+                }
+            } catch (Exception e) {
+                logs.add("[system error] Failed to query system journal: " + e.getMessage());
+            }
+
+            if (logs.isEmpty()) {
+                logs.add("[system] No journal entries found.");
+            }
+
+            mHandler.post(() -> {
+                if (mCurrentMode == Mode.SYSTEM_JOURNAL && mLogAdapter != null) {
+                    mLogAdapter.setLines(logs);
+                    scrollToBottom();
+                }
+            });
+        });
     }
 
     @Override
