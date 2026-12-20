@@ -96,7 +96,7 @@ jobs:
           sudo chroot v pip3 --version
           sudo chroot v dpkg-query -W -f='${Package} ${Version}\n' dbus systemd systemd-sysv
           test -x v/usr/bin/dbus-daemon
-          test -x v/usr/lib/systemd/systemd
+          test -x v/lib/systemd/systemd
           sudo chroot v systemctl --version || true
           sudo chroot v journalctl --version || true
           sudo chroot v apt-get --version | head -1
