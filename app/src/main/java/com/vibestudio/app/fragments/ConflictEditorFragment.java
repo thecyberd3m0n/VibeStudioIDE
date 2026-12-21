@@ -349,7 +349,6 @@ public class ConflictEditorFragment extends BaseEditorFragment {
             mResolving = false;
             if (success) {
                 toast("Resolved " + mFile.getName());
-                GitManager.getInstance().refreshRepositoryState(appContext, mRepoDir, null);
                 TabItem tab = TabManager.getInstance().findTabByFragment(this);
                 if (tab != null) TabManager.getInstance().closeTab(tab);
             } else {

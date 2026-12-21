@@ -6,7 +6,6 @@ import com.vibestudio.app.git.callbacks.GitBranchesCallback;
 import com.vibestudio.app.git.callbacks.GitCallback;
 import com.vibestudio.app.git.callbacks.GitCommitCallback;
 import com.vibestudio.app.git.callbacks.GitStateCallback;
-import com.vibestudio.app.git.callbacks.GitStateChangeListener;
 import com.vibestudio.app.git.models.GitCommit;
 import com.vibestudio.app.git.models.GitFileStatus;
 import com.vibestudio.app.git.models.GitRepositoryState;
@@ -30,7 +29,8 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class GitManager {
 
@@ -39,9 +39,7 @@ public class GitManager {
     private static GitManager sInstance;
 
     private volatile TerminalSession mGitSession;
-    private final List<GitStateChangeListener> mListeners = new CopyOnWriteArrayList<>();
-    /** Repo path to the callbacks waiting for a second refresh; null while nobody asked for one. Present = running. */
-    private final Map<String, List<GitStateCallback>> mRefreshes = new HashMap<>();
+    private final Set<String> mFetchingRepos = ConcurrentHashMap.newKeySet();
     private static final String COMMIT_FORMAT = "LC<|>%H<|>%h<|>%an<|>%ae<|>%ar<|>%s";
 
     private GitManager() {}
@@ -51,18 +49,6 @@ public class GitManager {
             sInstance = new GitManager();
         }
         return sInstance;
-    }
-
-    public void addStateChangeListener(GitStateChangeListener listener) {
-        if (listener != null && !mListeners.contains(listener)) {
-            mListeners.add(listener);
-        }
-    }
-
-    public void removeStateChangeListener(GitStateChangeListener listener) {
-        if (listener != null) {
-            mListeners.remove(listener);
-        }
     }
 
     public synchronized void ensureGitSession(Context context) {
@@ -371,49 +357,40 @@ public class GitManager {
     }
 
     public void refreshRepositoryState(Context context, File repoDir, GitStateCallback callback) {
-        if (repoDir == null) {
-            if (callback != null) callback.onStateUpdated(null);
-            return;
-        }
-
         File root = findGitRoot(repoDir);
         if (root == null) {
             if (callback != null) callback.onStateUpdated(null);
             return;
         }
-
-        String repoPath = root.getAbsolutePath();
-
-        synchronized (mRefreshes) {
-            if (mRefreshes.containsKey(repoPath)) {
-                // The running refresh may predate the change that triggered this request: run again once it ends.
-                List<GitStateCallback> waiting = mRefreshes.computeIfAbsent(repoPath, k -> new ArrayList<>());
-                if (callback != null) waiting.add(callback);
-                return;
-            }
-            mRefreshes.put(repoPath, null);
-        }
-
         runGitCommandAsync(context, getRefreshRepositoryStateCommand(), root, (success, output) -> {
             GitRepositoryState state = parseRepositoryState(root, success ? output : "");
-            List<GitStateCallback> waiting;
-            synchronized (mRefreshes) {
-                waiting = mRefreshes.remove(repoPath);
-            }
-
             if (callback != null) callback.onStateUpdated(state);
-            for (GitStateChangeListener listener : mListeners) {
-                try {
-                    listener.onGitStateChanged(state);
-                } catch (Exception e) {
-                    LogViewerService.getInstance().e(TAG, "Error notifying git listener", e);
-                }
-            }
-            if (waiting != null) {
-                refreshRepositoryState(context, root, fresh -> {
-                    for (GitStateCallback waiter : waiting) waiter.onStateUpdated(fresh);
-                });
-            }
+        });
+    }
+
+    /**
+     * Fetches remote-tracking refs non-interactively so incoming commits ({@code behind}) become visible.
+     * Local-only repositories (no remotes) and concurrent fetches for the same repo return {@code (false, "")}.
+     */
+    public void fetchRemote(Context context, File repoDir, GitCallback callback) {
+        File root = findGitRoot(repoDir);
+        if (root == null) {
+            if (callback != null) callback.onResult(false, "");
+            return;
+        }
+        String repoPath = root.getAbsolutePath();
+        if (!mFetchingRepos.add(repoPath)) {
+            if (callback != null) callback.onResult(false, "");
+            return;
+        }
+        String cmd = "( if [ -n \"$(git remote 2>/dev/null)\" ]; then " +
+                "GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND=\"${GIT_SSH_COMMAND:-ssh} -o BatchMode=yes -o ConnectTimeout=10\" " +
+                "git --no-pager -c http.lowSpeedLimit=1 -c http.lowSpeedTime=10 fetch --prune --quiet; " +
+                "else echo NO_REMOTE; fi )";
+        runGitCommandAsync(context, cmd, root, 20000, (success, output) -> {
+            mFetchingRepos.remove(repoPath);
+            boolean noRemote = success && "NO_REMOTE".equals(output != null ? output.trim() : "");
+            if (callback != null) callback.onResult(success && !noRemote, noRemote ? "" : output);
         });
     }
 
@@ -666,7 +643,7 @@ public class GitManager {
     }
 
     private static String getRefreshRepositoryStateCommand() {
-        // Read-only: without this, git status rewrites .git/index, which the Source Control view watches for changes.
+        // Read-only: avoids taking .git/index.lock during concurrent terminal git commands.
         return "( export GIT_OPTIONAL_LOCKS=0 ; (git branch --show-current 2>/dev/null || git symbolic-ref --short -q HEAD 2>/dev/null || git rev-parse --short -q HEAD 2>/dev/null || echo \"main\") ; " +
                "echo \"===AHEAD_BEHIND===\" ; " +
                "UB=\"$(git rev-parse --abbrev-ref --symbolic-full-name @{u} 2>/dev/null || echo \"\")\" ; " +

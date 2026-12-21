@@ -182,6 +182,7 @@ public class TerminalSessionManager {
                     "TMPDIR=/tmp", "TERM=xterm-256color", "LANG=C.UTF-8",
 
                     "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o StrictHostKeyChecking=no",
+                    "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.directory", "GIT_CONFIG_VALUE_0=*",
                     "GIT_EDITOR=true", "GIT_MERGE_AUTOEDIT=no", "GIT_SEQUENCE_EDITOR=true",
                     "/bin/su", "-m", "-s", "/bin/bash", "dev", "--", "-l"};
             String[] envVars = new String[]{

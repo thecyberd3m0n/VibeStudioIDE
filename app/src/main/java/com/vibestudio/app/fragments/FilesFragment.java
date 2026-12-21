@@ -1,6 +1,5 @@
 package com.vibestudio.app.fragments;
 
-import com.vibestudio.app.git.callbacks.GitStateChangeListener;
 import com.vibestudio.app.git.models.GitFileStatus;
 import com.vibestudio.app.git.models.GitRepositoryState;
 import com.vibestudio.app.git.GitStatusView;
@@ -54,12 +53,13 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
-public class FilesFragment extends Fragment implements FileAction.FileActionListener, GitStateChangeListener {
+public class FilesFragment extends Fragment implements FileAction.FileActionListener {
 
     private static final String ARG_CURRENT_PATH = "current_path";
     private File mRootDir;
     private File mHomeDir;
     private File mCurrentDir;
+    private File mCurrentGitRoot;
     private GitRepositoryState mCurrentGitState;
 
     private TextView mTvCurrentPath;
@@ -81,6 +81,7 @@ public class FilesFragment extends Fragment implements FileAction.FileActionList
     private FrameLayout mFlGitViewContainer;
     private GitStatusView mGitStatusView;
     private boolean mIsGitViewOpen = false;
+    private boolean mGitDirtyWhileOpen = false;
 
     public interface FileSelectionListener {
         void onFileSelected(File file);
@@ -108,9 +109,8 @@ public class FilesFragment extends Fragment implements FileAction.FileActionList
     @Override
     public void onResume() {
         super.onResume();
-        checkAndUpdateGitStatus();
-        if (mIsGitViewOpen && mGitStatusView != null) {
-            mGitStatusView.refreshStatus();
+        if (!isHidden()) {
+            refreshGitStatus(true);
         }
     }
 
@@ -118,21 +118,7 @@ public class FilesFragment extends Fragment implements FileAction.FileActionList
     public void onHiddenChanged(boolean hidden) {
         super.onHiddenChanged(hidden);
         if (!hidden) {
-            checkAndUpdateGitStatus();
-            if (mIsGitViewOpen && mGitStatusView != null) {
-                mGitStatusView.refreshStatus();
-            }
-        }
-    }
-
-    @Override
-    public void setUserVisibleHint(boolean isVisibleToUser) {
-        super.setUserVisibleHint(isVisibleToUser);
-        if (isVisibleToUser) {
-            checkAndUpdateGitStatus();
-            if (mIsGitViewOpen && mGitStatusView != null) {
-                mGitStatusView.refreshStatus();
-            }
+            refreshGitStatus(true);
         }
     }
 
@@ -187,7 +173,6 @@ public class FilesFragment extends Fragment implements FileAction.FileActionList
         }
 
         mBtnNewFolder.setOnClickListener(v -> showAddMenu(v));
-        GitManager.getInstance().addStateChangeListener(this);
 
         mLayoutGitChangesBar = view.findViewById(R.id.layout_git_changes_bar);
         mTvGitChangesLabel = view.findViewById(R.id.tv_git_changes_label);
@@ -209,7 +194,7 @@ public class FilesFragment extends Fragment implements FileAction.FileActionList
                 switch (event.getAction()) {
                     case MotionEvent.ACTION_DOWN:
                         startY[0] = event.getRawY();
-                        preloadGitView();
+                        ensureGitStatusView();
                         int height = getGitContainerHeight();
 
                         if (!mIsGitViewOpen) {
@@ -568,7 +553,7 @@ public class FilesFragment extends Fragment implements FileAction.FileActionList
 
         mCurrentDir = dir;
         updatePathHeader();
-        checkAndUpdateGitStatus();
+        onDirectoryChanged();
 
         List<FileEntry> items = fetchDirectoryItems(mCurrentDir);
 
@@ -642,18 +627,6 @@ public class FilesFragment extends Fragment implements FileAction.FileActionList
         });
     }
 
-    @Override
-    public void onGitStateChanged(GitRepositoryState state) {
-        if (mCurrentDir == null || state == null || state.repoRoot == null) return;
-        File repoRoot = GitManager.getInstance().findGitRoot(mCurrentDir);
-        if (repoRoot != null && repoRoot.getAbsolutePath().equals(state.repoRoot.getAbsolutePath())) {
-            updateGitChangesBar(state);
-            if (getActivity() != null) {
-                getActivity().runOnUiThread(this::refreshDirectoryViews);
-            }
-        }
-    }
-
     private void refreshDirectoryViews() {
         if (mCurrentDir != null && getContext() != null) {
             List<FileEntry> items = fetchDirectoryItems(mCurrentDir);
@@ -717,14 +690,14 @@ public class FilesFragment extends Fragment implements FileAction.FileActionList
     public void onDestroyView() {
         cancelFilePickerMode();
         super.onDestroyView();
-        GitManager.getInstance().removeStateChangeListener(this);
         // The git panel lives in this view hierarchy; the next onCreateView starts with it closed and empty.
         mGitStatusView = null;
         mFlGitViewContainer = null;
         mIsGitViewOpen = false;
+        mGitDirtyWhileOpen = false;
     }
 
-    private void preloadGitView() {
+    private void ensureGitStatusView() {
         if (mFlGitViewContainer == null || mCurrentDir == null || getContext() == null) return;
         File repoRoot = GitManager.getInstance().findGitRoot(mCurrentDir);
         if (repoRoot == null) return;
@@ -733,19 +706,52 @@ public class FilesFragment extends Fragment implements FileAction.FileActionList
             mGitStatusView = new GitStatusView(requireContext());
             mGitStatusView.setOnCloseListener(this::closeGitView);
             mGitStatusView.setOnStatusUpdatedListener(() -> {
-                if (mGitStatusView.getLastState() != null) {
+                if (mGitStatusView != null && mGitStatusView.getLastState() != null) {
                     updateGitChangesBar(mGitStatusView.getLastState());
+                    mGitDirtyWhileOpen = true;
                 }
             });
             mFlGitViewContainer.addView(mGitStatusView);
         }
         mGitStatusView.setRepoDir(repoRoot);
+        if (mGitStatusView.getLastState() == null && mCurrentGitState != null) {
+            mGitStatusView.renderState(mCurrentGitState);
+        }
     }
 
-    private void checkAndUpdateGitStatus() {
+    private void onDirectoryChanged() {
         if (mCurrentDir == null || getContext() == null) return;
+        File repoRoot = GitManager.getInstance().findGitRoot(mCurrentDir);
+        boolean repoChanged = (repoRoot == null) != (mCurrentGitRoot == null)
+                || (repoRoot != null && !repoRoot.getAbsolutePath().equals(mCurrentGitRoot.getAbsolutePath()));
+        if (repoChanged) {
+            mCurrentGitRoot = repoRoot;
+            mCurrentGitState = null;
+        }
+        if (repoRoot == null) {
+            if (mLayoutGitChangesBar != null) mLayoutGitChangesBar.setVisibility(View.GONE);
+            closeGitView();
+            return;
+        }
+        if (mLayoutGitChangesBar != null) {
+            mLayoutGitChangesBar.setVisibility(View.VISIBLE);
+        }
+        if (isResumed() && !isHidden()) {
+            refreshGitStatus(repoChanged);
+        }
+    }
+
+    private boolean isVisibleOnRepo(File repoRoot) {
+        if (!isAdded() || isHidden() || getContext() == null || mCurrentDir == null || repoRoot == null) return false;
+        File currentRoot = GitManager.getInstance().findGitRoot(mCurrentDir);
+        return currentRoot != null && currentRoot.getAbsolutePath().equals(repoRoot.getAbsolutePath());
+    }
+
+    private void refreshGitStatus(boolean fetchRemote) {
+        if (!isAdded() || isHidden() || mCurrentDir == null || getContext() == null) return;
 
         File repoRoot = GitManager.getInstance().findGitRoot(mCurrentDir);
+        mCurrentGitRoot = repoRoot;
         if (repoRoot == null) {
             if (mLayoutGitChangesBar != null) mLayoutGitChangesBar.setVisibility(View.GONE);
             closeGitView();
@@ -756,9 +762,24 @@ public class FilesFragment extends Fragment implements FileAction.FileActionList
             mLayoutGitChangesBar.setVisibility(View.VISIBLE);
         }
 
-        preloadGitView();
-
-        GitManager.getInstance().refreshRepositoryState(getContext(), repoRoot, this::updateGitChangesBar);
+        Context ctx = getContext();
+        GitManager.getInstance().refreshRepositoryState(ctx, repoRoot, state -> {
+            if (!isVisibleOnRepo(repoRoot)) return;
+            updateGitChangesBar(state);
+            if (mIsGitViewOpen && mGitStatusView != null) {
+                mGitStatusView.setRepoDir(repoRoot);
+                mGitStatusView.renderState(state);
+            } else {
+                refreshDirectoryViews();
+            }
+        });
+        if (fetchRemote) {
+            GitManager.getInstance().fetchRemote(ctx, repoRoot, (success, output) -> {
+                if (success && isVisibleOnRepo(repoRoot)) {
+                    refreshGitStatus(false);
+                }
+            });
+        }
     }
 
     private int getGitContainerHeight() {
@@ -785,8 +806,9 @@ public class FilesFragment extends Fragment implements FileAction.FileActionList
     private void openGitView() {
         if (mFlGitViewContainer == null || mCurrentDir == null) return;
         mIsGitViewOpen = true;
-        preloadGitView();
-        if (mGitStatusView != null) mGitStatusView.refreshStatus();
+        mGitDirtyWhileOpen = false;
+        ensureGitStatusView();
+        refreshGitStatus(true);
         mFlGitViewContainer.setVisibility(View.VISIBLE);
 
         mFlGitViewContainer.animate().cancel();
@@ -811,7 +833,12 @@ public class FilesFragment extends Fragment implements FileAction.FileActionList
     }
 
     private void closeGitView() {
+        boolean wasOpen = mIsGitViewOpen;
         mIsGitViewOpen = false;
+        if (wasOpen && mGitDirtyWhileOpen) {
+            mGitDirtyWhileOpen = false;
+            refreshDirectoryViews();
+        }
         if (mFlGitViewContainer != null) {
             mFlGitViewContainer.animate().cancel();
             if (mGitStatusView != null) {
@@ -842,7 +869,7 @@ public class FilesFragment extends Fragment implements FileAction.FileActionList
 
         mCurrentDir = dir;
         updatePathHeader();
-        checkAndUpdateGitStatus();
+        onDirectoryChanged();
 
         List<FileEntry> items = fetchDirectoryItems(mCurrentDir);
 

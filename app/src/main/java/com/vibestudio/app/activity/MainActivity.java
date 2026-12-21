@@ -249,38 +249,23 @@ public class MainActivity extends FragmentActivity implements TabManager.TabList
         fragment.setOnDiffRevertListener(new DiffEditorFragment.OnDiffRevertListener() {
             @Override
             public boolean onAcceptHunk(DiffEditorFragment frag, DiffEditorFragment.DiffHunk hunk, String file1, String file2) {
-                boolean ok = frag.defaultApplyHunkAccept(hunk);
-                notifyGitRefresh(file2);
+                frag.defaultApplyHunkAccept(hunk);
                 refreshActiveChatChangeset();
                 return true;
             }
 
             @Override
             public boolean onRevertHunk(DiffEditorFragment frag, DiffEditorFragment.DiffHunk hunk, String file1, String file2) {
-                boolean ok = frag.defaultApplyHunkRevert(hunk);
-                notifyGitRefresh(file2);
+                frag.defaultApplyHunkRevert(hunk);
                 refreshActiveChatChangeset();
                 return true;
             }
 
             @Override
             public boolean onRevertAll(DiffEditorFragment frag, String file1, String file2) {
-                boolean ok = frag.defaultApplyRevertAll();
-                notifyGitRefresh(file2);
+                frag.defaultApplyRevertAll();
                 refreshActiveChatChangeset();
                 return true;
-            }
-
-            private void notifyGitRefresh(String filePath) {
-                if (filePath == null) return;
-                File target = new File(filePath);
-                File repoRoot = GitManager.getInstance().findGitRoot(target);
-                if (repoRoot != null) {
-                    Context ctx = getApplicationContext();
-                    if (ctx != null) {
-                        GitManager.getInstance().refreshRepositoryState(ctx, repoRoot, null);
-                    }
-                }
             }
         });
         mTabManager.openTab(TabType.EDITOR, tabTitle, fragment);

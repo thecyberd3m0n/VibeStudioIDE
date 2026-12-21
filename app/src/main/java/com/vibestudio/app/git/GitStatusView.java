@@ -1,7 +1,6 @@
 package com.vibestudio.app.git;
 
 import com.vibestudio.app.git.callbacks.GitCallback;
-import com.vibestudio.app.git.callbacks.GitStateChangeListener;
 import com.vibestudio.app.git.callbacks.OnCloseListener;
 import com.vibestudio.app.git.callbacks.OnStatusUpdatedListener;
 import com.vibestudio.app.git.models.GitFileStatus;
@@ -12,7 +11,6 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
-import android.os.FileObserver;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -65,7 +63,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
-public class GitStatusView extends LinearLayout implements GitStateChangeListener {
+public class GitStatusView extends LinearLayout {
 
     private static final String TAG = "GitStatusView";
 
@@ -73,8 +71,6 @@ public class GitStatusView extends LinearLayout implements GitStateChangeListene
     private OnCloseListener mCloseListener;
     private GitRepositoryState mLastState;
     private boolean mIsSyncing = false;
-    private FileObserver mGitDirObserver;
-    private final Runnable mRefreshRunnable = this::refreshStatus;
 
     private TextView mTvBranchName;
     private View mLlBranchSelector;
@@ -192,7 +188,7 @@ public class GitStatusView extends LinearLayout implements GitStateChangeListene
                 if (mLastState != null && mLastState.needsSync()) {
                     syncChanges();
                 } else {
-                    refreshStatus();
+                    fetchAndRefresh();
                 }
             });
         }
@@ -272,13 +268,15 @@ public class GitStatusView extends LinearLayout implements GitStateChangeListene
             btnMore.setOnClickListener(v -> {
                 PopupMenu menu = new PopupMenu(
                         new ContextThemeWrapper(getContext(), android.R.style.Theme_DeviceDefault), v);
-                menu.getMenu().add(0, 1, 0, "Stash Changes...");
-                menu.getMenu().add(0, 2, 1, "Unstash Changes...");
-                menu.getMenu().add(0, 3, 2, "Cherry-Pick Commit(s)...");
+                menu.getMenu().add(0, 1, 0, "Fetch");
+                menu.getMenu().add(0, 2, 1, "Stash Changes...");
+                menu.getMenu().add(0, 3, 2, "Unstash Changes...");
+                menu.getMenu().add(0, 4, 3, "Cherry-Pick Commit(s)...");
                 menu.setOnMenuItemClickListener(item -> {
                     switch (item.getItemId()) {
-                        case 1: showStashDialog(); break;
-                        case 2: showUnstashDialog(); break;
+                        case 1: fetchAndRefresh(); break;
+                        case 2: showStashDialog(); break;
+                        case 3: showUnstashDialog(); break;
                         default: showCherryPickDialog(); break;
                     }
                     return true;
@@ -300,46 +298,7 @@ public class GitStatusView extends LinearLayout implements GitStateChangeListene
         updateButtonStates();
     }
 
-    @Override
-    public void onGitStateChanged(GitRepositoryState state) {
-        if (mRepoDir != null && state != null && state.repoRoot != null &&
-            mRepoDir.getAbsolutePath().equals(state.repoRoot.getAbsolutePath())) {
-            renderState(state);
-        }
-    }
-
-    @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        GitManager.getInstance().addStateChangeListener(this);
-        watchGitDir();
-    }
-
-    @Override
-    protected void onDetachedFromWindow() {
-        super.onDetachedFromWindow();
-        GitManager.getInstance().removeStateChangeListener(this);
-        if (mGitDirObserver != null) mGitDirObserver.stopWatching();
-        removeCallbacks(mRefreshRunnable);
-    }
-
-    /** Refreshes when HEAD, the index or a merge/rebase/cherry-pick marker changes, whoever ran the git command. */
-    private void watchGitDir() {
-        if (mGitDirObserver != null) mGitDirObserver.stopWatching();
-        if (mRepoDir == null || !isAttachedToWindow()) return;
-        mGitDirObserver = new FileObserver(new File(mRepoDir, ".git").getAbsolutePath(),
-                FileObserver.CREATE | FileObserver.DELETE | FileObserver.MOVED_TO | FileObserver.MOVED_FROM | FileObserver.CLOSE_WRITE) {
-            @Override
-            public void onEvent(int event, String path) {
-                if (path == null) return;
-                removeCallbacks(mRefreshRunnable);
-                postDelayed(mRefreshRunnable, 300);
-            }
-        };
-        mGitDirObserver.startWatching();
-    }
-
-        public GitRepositoryState getLastState() {
+    public GitRepositoryState getLastState() {
         return mLastState;
     }
 
@@ -347,9 +306,7 @@ public class GitStatusView extends LinearLayout implements GitStateChangeListene
         if (repoDir == null) return;
         if (this.mRepoDir == null || !this.mRepoDir.getAbsolutePath().equals(repoDir.getAbsolutePath())) {
             this.mRepoDir = repoDir;
-            watchGitDir();
-            renderState(null);
-            refreshStatus();
+            this.mLastState = null;
         }
     }
 
@@ -360,6 +317,17 @@ public class GitStatusView extends LinearLayout implements GitStateChangeListene
     public void refreshStatus() {
         if (mRepoDir == null || getContext() == null) return;
         GitManager.getInstance().refreshRepositoryState(getContext(), mRepoDir, this::renderState);
+    }
+
+    private void fetchAndRefresh() {
+        if (mRepoDir == null || getContext() == null) return;
+        Toast.makeText(getContext(), "Fetching...", Toast.LENGTH_SHORT).show();
+        GitManager.getInstance().fetchRemote(getContext(), mRepoDir, (success, output) -> post(() -> {
+            if (!success && output != null && !output.isEmpty()) {
+                Toast.makeText(getContext(), "Fetch failed: " + output, Toast.LENGTH_LONG).show();
+            }
+            refreshStatus();
+        }));
     }
 
     public void renderState(GitRepositoryState state) {
@@ -1405,28 +1373,19 @@ public class GitStatusView extends LinearLayout implements GitStateChangeListene
             frag.setOnDiffRevertListener(new DiffEditorFragment.OnDiffRevertListener() {
                 @Override
                 public boolean onAcceptHunk(DiffEditorFragment fragment, DiffEditorFragment.DiffHunk hunk, String f1, String f2) {
-                    boolean ok = fragment.defaultApplyHunkAccept(hunk);
-                    if (mRepoDir != null && getContext() != null) {
-                        GitManager.getInstance().refreshRepositoryState(getContext().getApplicationContext(), mRepoDir, null);
-                    }
+                    fragment.defaultApplyHunkAccept(hunk);
                     return true;
                 }
 
                 @Override
                 public boolean onRevertHunk(DiffEditorFragment fragment, DiffEditorFragment.DiffHunk hunk, String f1, String f2) {
-                    boolean ok = fragment.defaultApplyHunkRevert(hunk);
-                    if (mRepoDir != null && getContext() != null) {
-                        GitManager.getInstance().refreshRepositoryState(getContext().getApplicationContext(), mRepoDir, null);
-                    }
+                    fragment.defaultApplyHunkRevert(hunk);
                     return true;
                 }
 
                 @Override
                 public boolean onRevertAll(DiffEditorFragment fragment, String f1, String f2) {
-                    boolean ok = fragment.defaultApplyRevertAll();
-                    if (mRepoDir != null && getContext() != null) {
-                        GitManager.getInstance().refreshRepositoryState(getContext().getApplicationContext(), mRepoDir, null);
-                    }
+                    fragment.defaultApplyRevertAll();
                     return true;
                 }
             });
