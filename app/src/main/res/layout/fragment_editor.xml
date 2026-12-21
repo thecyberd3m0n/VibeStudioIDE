@@ -3,7 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#1E1E2E">
+    android:background="@color/vibe_bg_canvas">
 
     <!-- Top Bar -->
     <LinearLayout
@@ -11,7 +11,7 @@
         android:layout_width="match_parent"
         android:layout_height="48dp"
         android:orientation="horizontal"
-        android:background="#181825"
+        android:background="@color/vibe_bg_surface"
         android:gravity="center_vertical"
         android:paddingStart="12dp"
         android:paddingEnd="12dp">
@@ -25,7 +25,7 @@
             android:singleLine="true"
             android:scrollHorizontally="true"
             android:text="No file open"
-            android:textColor="#CDD6F4"
+            android:textColor="@color/vibe_text_primary"
             android:textSize="13sp"
             android:typeface="monospace"
             android:layout_marginEnd="12dp" />
@@ -46,10 +46,12 @@
             android:layout_width="wrap_content"
             android:layout_height="32dp"
             android:text="Save"
+            android:textAllCaps="false"
             android:textSize="12sp"
             android:textStyle="bold"
-            android:textColor="#11111B"
-            android:background="@drawable/bg_btn_primary"
+            android:textColor="@color/vibe_bg_canvas"
+            android:background="@drawable/bg_chat_keep_btn"
+            android:stateListAnimator="@null"
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
             android:paddingTop="0dp"
@@ -70,6 +72,11 @@
             android:padding="6dp" />
 
     </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/vibe_border" />
 
     <FrameLayout
         android:layout_width="match_parent"

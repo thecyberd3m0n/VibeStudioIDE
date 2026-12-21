@@ -2,7 +2,6 @@ package com.vibestudio.app.fragments;
 
 import android.app.AlertDialog;
 import android.content.Context;
-import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.util.Log;
@@ -115,11 +114,11 @@ public class DiffEditorFragment extends BaseEditorFragment {
             return mCustomHunkOptions;
         }
         List<HunkOption> defaults = new ArrayList<>();
-        if (mMode == Mode.HISTORICAL) return defaults;
+        if (mMode == Mode.HISTORICAL || getContext() == null) return defaults;
         if (mMode == Mode.AGENT) {
-            defaults.add(new HunkOption(HunkOption.OPTION_ACCEPT, "Accept Hunk", R.drawable.ic_check, Color.parseColor("#A6E3A1"), null));
+            defaults.add(new HunkOption(HunkOption.OPTION_ACCEPT, "Accept Hunk", R.drawable.ic_check, getContext().getColor(R.color.vibe_accent_teal), null));
         }
-        defaults.add(new HunkOption(HunkOption.OPTION_REVERT, "Revert Hunk", R.drawable.ic_undo, Color.parseColor("#CF6679"), null));
+        defaults.add(new HunkOption(HunkOption.OPTION_REVERT, "Revert Hunk", R.drawable.ic_undo, getContext().getColor(R.color.vibe_error_red), null));
         return defaults;
     }
     public static class DiffHunk {
@@ -268,7 +267,9 @@ public class DiffEditorFragment extends BaseEditorFragment {
                     View bgView = new View(getContext());
                     bgView.setClickable(false);
                     bgView.setFocusable(false);
-                    int color = (line.type == DiffLine.Type.ADDED) ? 0x602E7D32 : 0x60C62828;
+                    int color = getContext().getColor(line.type == DiffLine.Type.ADDED
+                            ? R.color.vibe_diff_added_bg
+                            : R.color.vibe_diff_deleted_bg);
                     bgView.setBackgroundColor(color);
 
                     FrameLayout.LayoutParams bgLp = new FrameLayout.LayoutParams(
@@ -313,8 +314,8 @@ public class DiffEditorFragment extends BaseEditorFragment {
                     GradientDrawable btnBg = new GradientDrawable();
                     btnBg.setShape(GradientDrawable.RECTANGLE);
                     btnBg.setCornerRadius(dpToPx(14));
-                    btnBg.setColor(Color.parseColor("#2A2D3E"));
-                    btnBg.setStroke(dpToPx(1), Color.parseColor("#4C4D68"));
+                    btnBg.setColor(getContext().getColor(R.color.vibe_bg_elevated));
+                    btnBg.setStroke(dpToPx(1), getContext().getColor(R.color.vibe_border_subtle));
                     btn.setBackground(btnBg);
 
                     btn.setPadding(dpToPx(4), dpToPx(4), dpToPx(4), dpToPx(4));

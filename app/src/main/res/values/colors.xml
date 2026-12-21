@@ -4,10 +4,30 @@
 
     <!-- VibeStudio Design System Palette -->
     <color name="vibe_bg_canvas">#0B0C0F</color>
+    <color name="vibe_bg_surface">#111319</color>
+    <color name="vibe_bg_elevated">#151821</color>
+    <color name="vibe_border">#1E2330</color>
+    <color name="vibe_border_subtle">#262C3C</color>
     <color name="vibe_accent_purple">#A374FF</color>
+    <color name="vibe_accent_purple_soft">#C4A6FF</color>
     <color name="vibe_accent_teal">#34E5C0</color>
+    <color name="vibe_accent_teal_muted">#1ECFBA</color>
+    <color name="vibe_accent_teal_surface">#0F2A28</color>
+    <color name="vibe_accent_teal_border">#1A4D47</color>
     <color name="vibe_warn_amber">#F5C76B</color>
     <color name="vibe_error_red">#F87171</color>
     <color name="vibe_text_primary">#E6EAF2</color>
     <color name="vibe_text_muted">#9A9FB0</color>
+    <color name="vibe_text_subtle">#6E7485</color>
+
+    <!-- Editor & Diff Chrome -->
+    <color name="vibe_editor_current_line">#131620</color>
+    <color name="vibe_editor_selection">#29204A</color>
+    <color name="vibe_editor_line_number">#585F70</color>
+    <color name="vibe_editor_comment">#5E667A</color>
+    <color name="vibe_editor_delimiter_bg">#143330</color>
+    <color name="vibe_editor_guide_active">#363E54</color>
+    <color name="vibe_editor_whitespace">#2A3040</color>
+    <color name="vibe_diff_added_bg">#2E34E5C0</color>
+    <color name="vibe_diff_deleted_bg">#2EF87171</color>
 </resources>

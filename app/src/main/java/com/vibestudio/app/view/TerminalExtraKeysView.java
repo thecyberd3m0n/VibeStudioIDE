@@ -1,7 +1,6 @@
 package com.vibestudio.app.view;
 
 import android.content.Context;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
@@ -20,6 +19,7 @@ import androidx.annotation.Nullable;
 
 import com.termux.terminal.KeyHandler;
 import com.termux.view.TerminalView;
+import com.vibestudio.app.R;
 
 public class TerminalExtraKeysView extends LinearLayout {
 
@@ -112,8 +112,8 @@ public class TerminalExtraKeysView extends LinearLayout {
 
     private void init() {
         setOrientation(VERTICAL);
-        setBackgroundColor(Color.parseColor("#181825"));
-        int p = dpToPx(2);
+        setBackgroundColor(getContext().getColor(R.color.vibe_bg_surface));
+        int p = dpToPx(3);
         setPadding(p, p, p, p);
 
         addView(buildRowLayout(ROW_1));
@@ -319,17 +319,26 @@ public class TerminalExtraKeysView extends LinearLayout {
     }
 
     private void applyNormalStyle(TextView btn) {
-        btn.setBackground(createButtonDrawable(Color.parseColor("#2A2A3D"), 0, dpToPx(4)));
-        btn.setTextColor(Color.parseColor("#CDD6F4"));
+        btn.setBackground(createButtonDrawable(
+                getContext().getColor(R.color.vibe_bg_elevated),
+                getContext().getColor(R.color.vibe_border_subtle),
+                dpToPx(6)));
+        btn.setTextColor(getContext().getColor(R.color.vibe_text_primary));
     }
 
     private void applyModifierStyle(TextView btn, int state) {
         if (state == STATE_LOCKED) {
-            btn.setBackground(createButtonDrawable(Color.parseColor("#89B4FA"), 0, dpToPx(4)));
-            btn.setTextColor(Color.parseColor("#11111B"));
+            btn.setBackground(createButtonDrawable(
+                    getContext().getColor(R.color.vibe_accent_teal),
+                    0,
+                    dpToPx(6)));
+            btn.setTextColor(getContext().getColor(R.color.vibe_bg_canvas));
         } else if (state == STATE_LATCHED) {
-            btn.setBackground(createButtonDrawable(Color.parseColor("#45475A"), Color.parseColor("#89B4FA"), dpToPx(4)));
-            btn.setTextColor(Color.parseColor("#89B4FA"));
+            btn.setBackground(createButtonDrawable(
+                    getContext().getColor(R.color.vibe_accent_teal_surface),
+                    getContext().getColor(R.color.vibe_accent_teal),
+                    dpToPx(6)));
+            btn.setTextColor(getContext().getColor(R.color.vibe_accent_teal));
         } else {
             applyNormalStyle(btn);
         }
@@ -341,7 +350,7 @@ public class TerminalExtraKeysView extends LinearLayout {
         drawable.setColor(bgColor);
         drawable.setCornerRadius(cornerRadiusPx);
         if (strokeColor != 0) {
-            drawable.setStroke((int) (1.5f * getResources().getDisplayMetrics().density), strokeColor);
+            drawable.setStroke(dpToPx(1), strokeColor);
         }
         return drawable;
     }

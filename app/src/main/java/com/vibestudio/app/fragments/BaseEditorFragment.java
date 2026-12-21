@@ -17,6 +17,7 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 
 import com.vibestudio.app.R;
+import com.vibestudio.app.editor.TextMateManager;
 import com.vibestudio.app.util.FontUtils;
 
 import java.io.BufferedReader;
@@ -29,8 +30,6 @@ import java.util.List;
 
 import io.github.rosemoe.sora.event.ScrollEvent;
 import io.github.rosemoe.sora.widget.CodeEditor;
-import io.github.rosemoe.sora.widget.schemes.EditorColorScheme;
-import io.github.rosemoe.sora.widget.schemes.SchemeDarcula;
 
 /**
  * Shared shell of the editor-like tabs: top bar, code editor, and a transparent overlay container that
@@ -64,10 +63,7 @@ public abstract class BaseEditorFragment extends Fragment {
         }
 
         if (mCodeEditor != null) {
-            SchemeDarcula darkScheme = new SchemeDarcula();
-            darkScheme.setColor(EditorColorScheme.WHOLE_BACKGROUND, 0xFF1E1E2E);
-            darkScheme.setColor(EditorColorScheme.LINE_NUMBER_BACKGROUND, 0xFF181825);
-            mCodeEditor.setColorScheme(darkScheme);
+            mCodeEditor.setColorScheme(TextMateManager.getInstance().createEditorColorScheme(getContext()));
 
             Typeface monoTypeface = FontUtils.getMonospaceTypeface(getContext());
             mCodeEditor.setTypefaceText(monoTypeface);

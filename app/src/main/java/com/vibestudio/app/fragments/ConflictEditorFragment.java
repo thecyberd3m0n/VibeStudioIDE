@@ -3,7 +3,6 @@ package com.vibestudio.app.fragments;
 import com.vibestudio.app.git.models.ConflictRegion;
 import android.content.Context;
 import android.content.res.ColorStateList;
-import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -17,6 +16,7 @@ import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 
+import com.vibestudio.app.R;
 import com.vibestudio.app.editor.TextMateManager;
 import com.vibestudio.app.git.ConflictParser;
 import com.vibestudio.app.git.GitManager;
@@ -46,13 +46,8 @@ public class ConflictEditorFragment extends BaseEditorFragment {
     private static final String ARG_REPO_DIR = "repo_dir";
     private static final String ARG_REL_PATH = "rel_path";
 
-    private static final int COLOR_OURS = 0x2E7D32;
-    private static final int COLOR_THEIRS = 0x1565C0;
-    private static final int TINT_OURS = 0xFF81C784;
-    private static final int TINT_THEIRS = 0xFF64B5F6;
-    private static final int COLOR_BASE = 0x9E9E9E;
-    private static final int ALPHA_ACCEPTED = 0x80;
-    private static final int ALPHA_IDLE = 0x38;
+    private static final int ALPHA_ACCEPTED = 0x48;
+    private static final int ALPHA_IDLE = 0x24;
 
     private File mRepoDir;
     private String mRelPath;
@@ -172,8 +167,8 @@ public class ConflictEditorFragment extends BaseEditorFragment {
             rv.oursBg = createBlockBackground();
             rv.theirsBg = createBlockBackground();
             if (region.baseLine >= 0) rv.baseBg = createBlockBackground();
-            rv.cbOurs = createSideCheckBox("Ours", region.oursLabel, TINT_OURS, region.acceptOurs);
-            rv.cbTheirs = createSideCheckBox("Theirs", region.theirsLabel, TINT_THEIRS, region.acceptTheirs);
+            rv.cbOurs = createSideCheckBox("Ours", region.oursLabel, getContext().getColor(R.color.vibe_accent_teal), region.acceptOurs);
+            rv.cbTheirs = createSideCheckBox("Theirs", region.theirsLabel, getContext().getColor(R.color.vibe_accent_purple), region.acceptTheirs);
 
             rv.cbOurs.setOnCheckedChangeListener((b, checked) -> {
                 region.acceptOurs = checked;
@@ -206,10 +201,11 @@ public class ConflictEditorFragment extends BaseEditorFragment {
     }
 
     private CheckBox createSideCheckBox(String text, String label, int tint, boolean checked) {
-        CheckBox cb = new CheckBox(getContext());
+        Context ctx = requireContext();
+        CheckBox cb = new CheckBox(ctx);
         cb.setText(text);
         cb.setTextSize(11f);
-        cb.setTextColor(Color.parseColor("#E0E0E0"));
+        cb.setTextColor(ctx.getColor(R.color.vibe_text_primary));
         cb.setChecked(checked);
         cb.setButtonTintList(ColorStateList.valueOf(tint));
         cb.setMinHeight(0);
@@ -223,8 +219,8 @@ public class ConflictEditorFragment extends BaseEditorFragment {
 
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dpToPx(14));
-        bg.setColor(Color.parseColor("#2A2D3E"));
-        bg.setStroke(dpToPx(1), Color.parseColor("#4C4D68"));
+        bg.setColor(ctx.getColor(R.color.vibe_bg_elevated));
+        bg.setStroke(dpToPx(1), ctx.getColor(R.color.vibe_border_subtle));
         cb.setBackground(bg);
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
@@ -245,9 +241,10 @@ public class ConflictEditorFragment extends BaseEditorFragment {
     }
 
     private void applyBlockColors(RegionViews rv) {
-        rv.oursBg.setBackgroundColor(withAlpha(COLOR_OURS, rv.region.acceptOurs ? ALPHA_ACCEPTED : ALPHA_IDLE));
-        rv.theirsBg.setBackgroundColor(withAlpha(COLOR_THEIRS, rv.region.acceptTheirs ? ALPHA_ACCEPTED : ALPHA_IDLE));
-        if (rv.baseBg != null) rv.baseBg.setBackgroundColor(withAlpha(COLOR_BASE, ALPHA_IDLE));
+        if (getContext() == null) return;
+        rv.oursBg.setBackgroundColor(withAlpha(getContext().getColor(R.color.vibe_accent_teal), rv.region.acceptOurs ? ALPHA_ACCEPTED : ALPHA_IDLE));
+        rv.theirsBg.setBackgroundColor(withAlpha(getContext().getColor(R.color.vibe_accent_purple), rv.region.acceptTheirs ? ALPHA_ACCEPTED : ALPHA_IDLE));
+        if (rv.baseBg != null) rv.baseBg.setBackgroundColor(withAlpha(getContext().getColor(R.color.vibe_text_subtle), ALPHA_IDLE));
     }
 
     private void updateResolveState() {

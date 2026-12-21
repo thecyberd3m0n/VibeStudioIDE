@@ -1,6 +1,7 @@
 package com.vibestudio.app.editor;
 
 import android.content.Context;
+import android.graphics.Color;
 import android.util.Log;
 
 import io.github.rosemoe.sora.lang.EmptyLanguage;
@@ -12,10 +13,13 @@ import io.github.rosemoe.sora.langs.textmate.registry.ThemeRegistry;
 import io.github.rosemoe.sora.langs.textmate.registry.model.ThemeModel;
 import io.github.rosemoe.sora.langs.textmate.registry.provider.AssetsFileResolver;
 import io.github.rosemoe.sora.widget.CodeEditor;
+import io.github.rosemoe.sora.widget.schemes.EditorColorScheme;
+import io.github.rosemoe.sora.widget.schemes.SchemeDarcula;
 
 import org.eclipse.tm4e.core.grammar.IGrammar;
 import org.eclipse.tm4e.core.registry.IThemeSource;
 
+import com.vibestudio.app.R;
 import com.vibestudio.app.service.LogViewerService;
 
 import java.io.File;
@@ -143,12 +147,14 @@ public class TextMateManager {
             Context appContext = context.getApplicationContext();
             FileProviderRegistry.getInstance().addFileProvider(new AssetsFileResolver(appContext.getAssets()));
 
-            InputStream themeStream = appContext.getAssets().open("textmate/themes/darcula.json");
-            IThemeSource themeSource = IThemeSource.fromInputStream(themeStream, "darcula.json", StandardCharsets.UTF_8);
-            
+            InputStream themeStream = appContext.getAssets().open("textmate/themes/vibestudio.json");
+            IThemeSource themeSource = IThemeSource.fromInputStream(themeStream, "vibestudio.json", StandardCharsets.UTF_8);
+            ThemeModel themeModel = new ThemeModel(themeSource, "vibestudio");
+            themeModel.setDark(true);
+
             ThemeRegistry themeRegistry = ThemeRegistry.getInstance();
-            themeRegistry.loadTheme(themeSource);
-            themeRegistry.setTheme("darcula");
+            themeRegistry.loadTheme(themeModel);
+            themeRegistry.setTheme("vibestudio");
 
             ThemeModel currentTheme = themeRegistry.getCurrentThemeModel();
             LogViewerService.getInstance().i(TAG, "[TM-INIT] Loaded ThemeModel: " + (currentTheme != null ? currentTheme.getName() : "NULL"));
@@ -184,20 +190,21 @@ public class TextMateManager {
                 if (currentTheme != null) {
                     TextMateColorScheme colorScheme = TextMateColorScheme.create(ThemeRegistry.getInstance(), currentTheme);
                     editor.setColorScheme(colorScheme);
+                    applyEditorChromeColors(context, colorScheme);
                     LogViewerService.getInstance().i(TAG, "[TM-APPLY] Set TextMateColorScheme successfully");
                 } else {
-                    LogViewerService.getInstance().w(TAG, "[TM-APPLY] ThemeModel is null, fallback to ThemeManager scheme");
-                    editor.setColorScheme(ThemeManager.getInstance().createEditorColorScheme());
+                    LogViewerService.getInstance().w(TAG, "[TM-APPLY] ThemeModel is null, fallback to default editor scheme");
+                    editor.setColorScheme(createEditorColorScheme(context));
                 }
             } else {
-                LogViewerService.getInstance().w(TAG, "[TM-APPLY] Not initialized, fallback to ThemeManager scheme");
-                editor.setColorScheme(ThemeManager.getInstance().createEditorColorScheme());
+                LogViewerService.getInstance().w(TAG, "[TM-APPLY] Not initialized, fallback to default editor scheme");
+                editor.setColorScheme(createEditorColorScheme(context));
             }
         } catch (Throwable t) {
             Log.e(TAG, "[TM-APPLY-ERROR] Error setting color scheme", t);
             LogViewerService.getInstance().e(TAG, "[TM-APPLY-ERROR] Error setting color scheme: " + t.getMessage(), t);
             try {
-                editor.setColorScheme(ThemeManager.getInstance().createEditorColorScheme());
+                editor.setColorScheme(createEditorColorScheme(context));
             } catch (Throwable ignored) {}
         }
 
@@ -268,5 +275,90 @@ public class TextMateManager {
         }
 
         return null;
+    }
+
+    public EditorColorScheme createEditorColorScheme(Context context) {
+        SchemeDarcula scheme = new SchemeDarcula();
+        if (context == null) return scheme;
+
+        applyEditorChromeColors(context, scheme);
+        int accentTeal = context.getColor(R.color.vibe_accent_teal);
+        int purpleSoft = context.getColor(R.color.vibe_accent_purple_soft);
+
+        scheme.setColor(EditorColorScheme.KEYWORD, context.getColor(R.color.vibe_accent_purple));
+        scheme.setColor(EditorColorScheme.LITERAL, accentTeal);
+        scheme.setColor(EditorColorScheme.FUNCTION_NAME, context.getColor(R.color.vibe_warn_amber));
+        scheme.setColor(EditorColorScheme.ANNOTATION, context.getColor(R.color.vibe_accent_teal_muted));
+        scheme.setColor(EditorColorScheme.IDENTIFIER_NAME, context.getColor(R.color.vibe_text_primary));
+        scheme.setColor(EditorColorScheme.IDENTIFIER_VAR, purpleSoft);
+        scheme.setColor(EditorColorScheme.OPERATOR, context.getColor(R.color.vibe_text_muted));
+        scheme.setColor(EditorColorScheme.COMMENT, context.getColor(R.color.vibe_editor_comment));
+        scheme.setColor(EditorColorScheme.HTML_TAG, context.getColor(R.color.vibe_error_red));
+        scheme.setColor(EditorColorScheme.ATTRIBUTE_NAME, purpleSoft);
+        scheme.setColor(EditorColorScheme.ATTRIBUTE_VALUE, accentTeal);
+        return scheme;
+    }
+
+    private void applyEditorChromeColors(Context context, EditorColorScheme scheme) {
+        if (context == null || scheme == null) return;
+
+        int bgCanvas = context.getColor(R.color.vibe_bg_canvas);
+        int bgSurface = context.getColor(R.color.vibe_bg_surface);
+        int bgElevated = context.getColor(R.color.vibe_bg_elevated);
+        int border = context.getColor(R.color.vibe_border);
+        int borderSubtle = context.getColor(R.color.vibe_border_subtle);
+        int textPrimary = context.getColor(R.color.vibe_text_primary);
+        int textMuted = context.getColor(R.color.vibe_text_muted);
+        int accentTeal = context.getColor(R.color.vibe_accent_teal);
+        int tealSurface = context.getColor(R.color.vibe_accent_teal_surface);
+        int tealBorder = context.getColor(R.color.vibe_accent_teal_border);
+        int guideActive = context.getColor(R.color.vibe_editor_guide_active);
+
+        scheme.setColor(EditorColorScheme.WHOLE_BACKGROUND, bgCanvas);
+        scheme.setColor(EditorColorScheme.LINE_NUMBER_BACKGROUND, bgSurface);
+        scheme.setColor(EditorColorScheme.LINE_DIVIDER, border);
+        scheme.setColor(EditorColorScheme.LINE_NUMBER, context.getColor(R.color.vibe_editor_line_number));
+        scheme.setColor(EditorColorScheme.LINE_NUMBER_CURRENT, accentTeal);
+        scheme.setColor(EditorColorScheme.LINE_NUMBER_PANEL, bgElevated);
+        scheme.setColor(EditorColorScheme.LINE_NUMBER_PANEL_TEXT, accentTeal);
+        scheme.setColor(EditorColorScheme.TEXT_NORMAL, textPrimary);
+        scheme.setColor(EditorColorScheme.CURRENT_LINE, context.getColor(R.color.vibe_editor_current_line));
+        scheme.setColor(EditorColorScheme.SELECTED_TEXT_BACKGROUND, context.getColor(R.color.vibe_editor_selection));
+        scheme.setColor(EditorColorScheme.SELECTION_HANDLE, accentTeal);
+        scheme.setColor(EditorColorScheme.SELECTION_INSERT, accentTeal);
+        scheme.setColor(EditorColorScheme.MATCHED_TEXT_BACKGROUND, tealBorder);
+        scheme.setColor(EditorColorScheme.HIGHLIGHTED_DELIMITERS_FOREGROUND, accentTeal);
+        scheme.setColor(EditorColorScheme.HIGHLIGHTED_DELIMITERS_BACKGROUND, context.getColor(R.color.vibe_editor_delimiter_bg));
+        scheme.setColor(EditorColorScheme.HIGHLIGHTED_DELIMITERS_BORDER, tealBorder);
+        scheme.setColor(EditorColorScheme.BLOCK_LINE, border);
+        scheme.setColor(EditorColorScheme.BLOCK_LINE_CURRENT, guideActive);
+        scheme.setColor(EditorColorScheme.SIDE_BLOCK_LINE, guideActive);
+        scheme.setColor(EditorColorScheme.NON_PRINTABLE_CHAR, context.getColor(R.color.vibe_editor_whitespace));
+        scheme.setColor(EditorColorScheme.SCROLL_BAR_TRACK, Color.TRANSPARENT);
+        scheme.setColor(EditorColorScheme.SCROLL_BAR_THUMB, borderSubtle);
+        scheme.setColor(EditorColorScheme.SCROLL_BAR_THUMB_PRESSED, accentTeal);
+        scheme.setColor(EditorColorScheme.TEXT_ACTION_WINDOW_BACKGROUND, bgElevated);
+        scheme.setColor(EditorColorScheme.TEXT_ACTION_WINDOW_ICON_COLOR, textPrimary);
+        scheme.setColor(EditorColorScheme.COMPLETION_WND_BACKGROUND, bgElevated);
+        scheme.setColor(EditorColorScheme.COMPLETION_WND_CORNER, borderSubtle);
+        scheme.setColor(EditorColorScheme.COMPLETION_WND_ITEM_CURRENT, tealSurface);
+        scheme.setColor(EditorColorScheme.COMPLETION_WND_TEXT_PRIMARY, textPrimary);
+        scheme.setColor(EditorColorScheme.COMPLETION_WND_TEXT_SECONDARY, textMuted);
+        scheme.setColor(EditorColorScheme.COMPLETION_WND_TEXT_MATCHED, accentTeal);
+        scheme.setColor(EditorColorScheme.HOVER_BACKGROUND, bgElevated);
+        scheme.setColor(EditorColorScheme.HOVER_BORDER, borderSubtle);
+        scheme.setColor(EditorColorScheme.HOVER_TEXT_NORMAL, textPrimary);
+        scheme.setColor(EditorColorScheme.HOVER_TEXT_HIGHLIGHTED, accentTeal);
+        scheme.setColor(EditorColorScheme.SIGNATURE_BACKGROUND, bgElevated);
+        scheme.setColor(EditorColorScheme.SIGNATURE_BORDER, borderSubtle);
+        scheme.setColor(EditorColorScheme.SIGNATURE_TEXT_NORMAL, textPrimary);
+        scheme.setColor(EditorColorScheme.SIGNATURE_TEXT_HIGHLIGHTED_PARAMETER, accentTeal);
+        scheme.setColor(EditorColorScheme.DIAGNOSTIC_TOOLTIP_BACKGROUND, bgElevated);
+        scheme.setColor(EditorColorScheme.DIAGNOSTIC_TOOLTIP_BRIEF_MSG, textPrimary);
+        scheme.setColor(EditorColorScheme.DIAGNOSTIC_TOOLTIP_DETAILED_MSG, textMuted);
+        scheme.setColor(EditorColorScheme.DIAGNOSTIC_TOOLTIP_ACTION, accentTeal);
+        scheme.setColor(EditorColorScheme.PROBLEM_ERROR, context.getColor(R.color.vibe_error_red));
+        scheme.setColor(EditorColorScheme.PROBLEM_WARNING, context.getColor(R.color.vibe_warn_amber));
+        scheme.setColor(EditorColorScheme.PROBLEM_TYPO, accentTeal);
     }
 }

@@ -20,7 +20,6 @@ import com.termux.view.TerminalView;
 import com.termux.view.TerminalViewClient;
 import com.vibestudio.app.R;
 import com.vibestudio.app.activity.MainActivity;
-import com.vibestudio.app.editor.ThemeManager;
 import com.vibestudio.app.service.LogViewerService;
 import com.vibestudio.app.tab.TabItem;
 import com.vibestudio.app.tab.TabManager;
@@ -166,7 +165,9 @@ public class TerminalFragment extends Fragment {
             if (mExtraKeysView != null) {
                 mExtraKeysView.setTerminalView(mTerminalView);
             }
-            mTerminalView.setBackgroundColor(ThemeManager.getInstance().getPrimaryBackgroundColor());
+            if (getContext() != null) {
+                mTerminalView.setBackgroundColor(getContext().getColor(R.color.vibe_bg_canvas));
+            }
             mTerminalView.setTerminalViewClient(new TerminalViewClient() {
                 @Override
                 public float onScale(float scale) { return 1.0f; }
