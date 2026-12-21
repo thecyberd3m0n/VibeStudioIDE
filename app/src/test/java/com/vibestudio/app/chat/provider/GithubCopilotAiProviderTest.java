@@ -101,8 +101,13 @@ public class GithubCopilotAiProviderTest {
     }
 
     @Test
-    public void editorVersionIdentifiesAsVibeStudio() {
-        GithubCopilotAiProvider.initEditorVersion(RuntimeEnvironment.getApplication());
-        assertTrue(GithubCopilotAiProvider.getEditorVersion().startsWith("VibeStudio/"));
+    public void editorVersionIdentifiesAsVibeStudio() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        String expectedVersion = app.getPackageManager().getPackageInfo(app.getPackageName(), 0).versionName;
+
+        GithubCopilotAiProvider.initEditorVersion(app);
+
+        assertEquals("VibeStudio IDE/" + expectedVersion, GithubCopilotAiProvider.getEditorVersion());
+        assertEquals("VibeStudioIDE/" + expectedVersion, GithubCopilotAiProvider.getRequiredEditorVersion());
     }
 }

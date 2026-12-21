@@ -24,22 +24,20 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class GithubCopilotAiProvider extends AbstractAiProvider {
 
     private static final String TAG = "GithubCopilotAiProvider";
-    public static final String CLIENT_ID = "01ab8ac9400c4e429b23";
-    private static final String EDITOR_NAME = "VibeStudio";
+    // Vibestudio IDE GitHub OAuth 2 App
+    public static final String CLIENT_ID = "Iv23liVvdZSov5qztG2T";
+    private static final String EDITOR_NAME = "VibeStudio IDE";
     private static final String GITHUB_API_VERSION = "2025-10-01";
-    // The Copilot API validates Editor-Version against an allow-list bound to the OAuth app that
-    // issued the token. CLIENT_ID is GitHub's VS Code app, so only "vscode/<ver>" is accepted here
-    // (anything else, including "Zed/" or "VibeStudio/", yields HTTP 400 "unknown Editor-Version").
-    // VibeStudio therefore identifies itself through Editor-Plugin-Version and User-Agent instead.
-    private static final String REQUIRED_EDITOR_VERSION = "vscode/1.90.0";
+    private static final String REQUIRED_EDITOR_VERSION = "VibeStudioIDE/%s";
 
-    private static volatile String sEditorVersion = EDITOR_NAME + "/unknown";
+    private static volatile String sAppVersion = "unknown";
 
     private static final List<String> DEFAULT_COPILOT_MODELS = Arrays.asList(
             "claude-sonnet-5.5",
@@ -116,7 +114,7 @@ public class GithubCopilotAiProvider extends AbstractAiProvider {
             String v = context.getPackageManager()
                     .getPackageInfo(context.getPackageName(), 0).versionName;
             if (v != null && !v.trim().isEmpty()) {
-                sEditorVersion = EDITOR_NAME + "/" + v.trim();
+                sAppVersion = v.trim();
             }
         } catch (Exception e) {
             LogViewerService.getInstance().w(TAG, "Unable to resolve app version for Editor-Version header", e);
@@ -124,13 +122,18 @@ public class GithubCopilotAiProvider extends AbstractAiProvider {
     }
 
     public static String getEditorVersion() {
-        return sEditorVersion;
+        return EDITOR_NAME + "/" + sAppVersion;
+    }
+
+    public static String getRequiredEditorVersion() {
+        return String.format(Locale.US, REQUIRED_EDITOR_VERSION, sAppVersion);
     }
 
     private static void applyEditorHeaders(HttpURLConnection conn) {
-        conn.setRequestProperty("User-Agent", sEditorVersion);
-        conn.setRequestProperty("Editor-Version", REQUIRED_EDITOR_VERSION);
-        conn.setRequestProperty("Editor-Plugin-Version", sEditorVersion);
+        String editorVersion = getEditorVersion();
+        conn.setRequestProperty("User-Agent", editorVersion);
+        conn.setRequestProperty("Editor-Version", getRequiredEditorVersion());
+        conn.setRequestProperty("Editor-Plugin-Version", editorVersion);
         conn.setRequestProperty("X-GitHub-Api-Version", GITHUB_API_VERSION);
     }
 
