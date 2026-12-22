@@ -46,7 +46,7 @@ public class MigrationActivity extends Activity {
         new Thread(() -> {
             boolean failed = false;
             try {
-                new EnvironmentInstaller(getApplicationContext(), new DatabaseHelper(this), new EnvironmentInstaller.Listener() {
+                new EnvironmentInstaller(getApplicationContext(), DatabaseHelper.getInstance(this), new EnvironmentInstaller.Listener() {
                     public void onLog(String l) { mTerminalLog.appendLine(l); }
                     public void onStatus(String m, String c) {
                         runOnUiThread(() -> {

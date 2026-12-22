@@ -69,7 +69,7 @@ public class ModelsFragment extends Fragment {
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         if (getActivity() != null) {
-            mDbHelper = new DatabaseHelper(getActivity().getApplicationContext());
+            mDbHelper = DatabaseHelper.getInstance(getActivity());
         }
     }
 

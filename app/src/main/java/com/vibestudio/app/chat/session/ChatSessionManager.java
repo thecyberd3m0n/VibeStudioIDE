@@ -9,15 +9,16 @@ import com.vibestudio.app.chat.router.AiRouter;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class ChatSessionManager {
 
     private static ChatSessionManager sInstance;
 
-    private final Map<String, ChatSession> mSessions = new HashMap<>();
+    private final ConcurrentHashMap<String, ChatSession> mSessions = new ConcurrentHashMap<>();
 
     private ChatSessionManager() {}
 
@@ -28,15 +29,15 @@ public class ChatSessionManager {
         return sInstance;
     }
 
-    public synchronized ChatSession createSession() {
+    public ChatSession createSession() {
         return createSession(null);
     }
 
-    public synchronized ChatSession createSession(String workspacePath) {
+    public ChatSession createSession(String workspacePath) {
         return createSession(VibeApplication.getInstance(), workspacePath);
     }
 
-    public synchronized ChatSession createSession(Context context, String workspacePath) {
+    public ChatSession createSession(Context context, String workspacePath) {
         ChatHistoryStore store = context != null ? ChatHistoryStore.getInstance(context) : null;
         ChatSession session = new ChatSession(workspacePath, AiRouter.getInstance(), store);
         mSessions.put(session.getId(), session);
@@ -71,25 +72,33 @@ public class ChatSessionManager {
         return ChatHistoryStore.getInstance(ctx).listSessions();
     }
 
-    public synchronized void deleteSavedSession(Context context, String id) {
+    public void deleteSavedSession(Context context, String id) {
         if (id == null) return;
-        closeSession(id);
+        ChatSession session = mSessions.remove(id);
+        if (session != null) {
+            session.markDeleted();
+        }
         Context ctx = context != null ? context : VibeApplication.getInstance();
         if (ctx != null) {
             ChatHistoryStore.getInstance(ctx).deleteSession(id);
         }
     }
 
-    public synchronized ChatSession getSession(String id) {
-        return mSessions.get(id);
+    public ChatSession getSession(String id) {
+        return id != null ? mSessions.get(id) : null;
     }
 
-    public synchronized List<ChatSession> getSessions() {
+    public List<ChatSession> getSessions() {
         return new ArrayList<>(mSessions.values());
     }
 
+    public Set<String> getActiveSessionIds() {
+        return new HashSet<>(mSessions.keySet());
+    }
+
     /** Closes an in-memory active session without deleting its persisted history. */
-    public synchronized void closeSession(String id) {
+    public void closeSession(String id) {
+        if (id == null) return;
         ChatSession session = mSessions.remove(id);
         if (session != null && session.isLoading()) {
             session.stopAgentExecution();

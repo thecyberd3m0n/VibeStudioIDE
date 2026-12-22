@@ -1,7 +1,6 @@
 package com.vibestudio.app.chat.provider;
 
 import com.vibestudio.app.chat.model.ChatMessage;
-import com.vibestudio.app.mcp.McpClientManager;
 
 import org.json.JSONObject;
 
@@ -92,13 +91,28 @@ final class NativeHistory {
                 continue;
             }
             if (nativeTools && isLinkedCall(msg)) {
+                String turnId = msg.getTurnId();
+                List<ChatMessage> group = new ArrayList<>();
                 int end = i;
-                while (end < history.size() && isLinkedToolMessage(history.get(end))
-                        && msg.getTurnId().equals(history.get(end).getTurnId())) {
+                int lastGroupEnd = i;
+                while (end < history.size()) {
+                    ChatMessage candidate = history.get(end);
+                    if (isLinkedToolMessage(candidate)) {
+                        if (!turnId.equals(candidate.getTurnId())) break;
+                        group.add(candidate);
+                        lastGroupEnd = end + 1;
+                    }
                     end++;
                 }
-                if (appendNativeGroup(items, history.subList(i, end), requiredKind)) {
-                    i = end;
+                if (appendNativeGroup(items, group, requiredKind)) {
+                    for (int k = i; k < lastGroupEnd; k++) {
+                        ChatMessage candidate = history.get(k);
+                        if (candidate != null && candidate.getType() != ChatMessage.MessageType.REASONING
+                                && !isLinkedToolMessage(candidate)) {
+                            items.add(Item.text(candidate.isUser(), candidate.getText(), candidate));
+                        }
+                    }
+                    i = lastGroupEnd;
                     continue;
                 }
             }

@@ -318,4 +318,114 @@ public class ChatSessionsFragmentTest {
         assertEquals(2, TabManager.getInstance().getTabs().size());
         assertEquals(openedTab, TabManager.getInstance().getActiveTab());
     }
+
+    @Test
+    public void deletingSessionClosesOtherOpenTabAndInvalidatesSharedSession() {
+        long now = System.currentTimeMillis();
+        mStore.saveSessionWithInitialState(
+                new ChatSessionRecord("sess-del-tab", "To delete", null,
+                        null, Collections.emptyList(), null, "OpenAI", "gpt-4o",
+                        ChatSessionRecord.Status.IDLE, now - 1000, now),
+                Collections.singletonList(new ChatMessage("User", "Delete me", true)),
+                Collections.emptyList(),
+                Collections.emptyList());
+
+        ChatSessionsFragment listHost = new ChatSessionsFragment();
+        mountFragment(listHost);
+        TabManager.getInstance().openTab(TabType.CHAT, "Chat #1", listHost);
+
+        listHost.openSavedSessionInNewTab("sess-del-tab");
+        assertEquals(2, TabManager.getInstance().getTabs().size());
+        ChatSessionsFragment otherTabHost = (ChatSessionsFragment) TabManager.getInstance().getActiveTab().getFragment();
+        mountFragment(otherTabHost);
+        ChatSession sharedSession = otherTabHost.getActiveChatFragment().getChatSession();
+
+        listHost.deleteSession("sess-del-tab");
+
+        assertEquals("Deleting session must close the other tab hosting it", 1, TabManager.getInstance().getTabs().size());
+        assertTrue("Shared ChatSession must be marked deleted", sharedSession.isDeleted());
+        assertFalse(mStore.sessionExists("sess-del-tab"));
+    }
+
+    @Test
+    public void nonInterruptedBadgeIsNotClickableSoRowHandlesClicks() {
+        long now = System.currentTimeMillis();
+        mStore.saveSessionWithInitialState(
+                new ChatSessionRecord("sess-error-badge", "Error session", null,
+                        null, Collections.emptyList(), null, "OpenAI", "gpt-4o",
+                        ChatSessionRecord.Status.ERROR, now - 3000, now - 1000),
+                Collections.singletonList(new ChatMessage("User", "Hi", true)),
+                Collections.emptyList(),
+                Collections.emptyList());
+        mStore.saveSessionWithInitialState(
+                new ChatSessionRecord("sess-idle-badge", "Idle session", null,
+                        null, Collections.emptyList(), null, "OpenAI", "gpt-4o",
+                        ChatSessionRecord.Status.IDLE, now - 2000, now),
+                Collections.singletonList(new ChatMessage("User", "Hi", true)),
+                Collections.emptyList(),
+                Collections.emptyList());
+        mStore.saveSessionWithInitialState(
+                new ChatSessionRecord("sess-int-badge", "Interrupted session", null,
+                        null, Collections.emptyList(), null, "OpenAI", "gpt-4o",
+                        ChatSessionRecord.Status.INTERRUPTED, now - 1000, now + 1000),
+                Collections.singletonList(new ChatMessage("User", "Hi", true)),
+                Collections.emptyList(),
+                Collections.emptyList());
+
+        ChatSessionsFragment fragment = new ChatSessionsFragment();
+        mountFragment(fragment);
+
+        RecyclerView rv = fragment.getView().findViewById(R.id.rv_chat_sessions);
+        layoutRecyclerView(rv);
+
+        View interruptedBadge = rv.getLayoutManager().findViewByPosition(0).findViewById(R.id.session_status_badge);
+        View idleBadge = rv.getLayoutManager().findViewByPosition(1).findViewById(R.id.session_status_badge);
+        View errorBadge = rv.getLayoutManager().findViewByPosition(2).findViewById(R.id.session_status_badge);
+
+        assertTrue("INTERRUPTED badge should be clickable to resume", interruptedBadge.isClickable());
+        assertTrue("INTERRUPTED badge should be focusable", interruptedBadge.isFocusable());
+        assertFalse("IDLE badge must not be clickable or swallow row taps", idleBadge.isClickable());
+        assertFalse("IDLE badge must not be focusable", idleBadge.isFocusable());
+        assertFalse("ERROR badge must not be clickable or swallow row taps", errorBadge.isClickable());
+        assertFalse("ERROR badge must not be focusable", errorBadge.isFocusable());
+    }
+
+    @Test
+    public void recreatingActivityReusesRestoredChildFragmentAndPreservesDraftText() {
+        long now = System.currentTimeMillis();
+        mStore.saveSessionWithInitialState(
+                new ChatSessionRecord("sess-recreate", "Draft test", null,
+                        null, Collections.emptyList(), null, "OpenAI", "gpt-4o",
+                        ChatSessionRecord.Status.IDLE, now - 1000, now),
+                Collections.singletonList(new ChatMessage("User", "Hello", true)),
+                Collections.emptyList(),
+                Collections.emptyList());
+
+        org.robolectric.android.controller.ActivityController<FragmentActivity> controller =
+                Robolectric.buildActivity(FragmentActivity.class).setup();
+        ChatSessionsFragment host = new ChatSessionsFragment();
+        controller.get().getSupportFragmentManager()
+                .beginTransaction()
+                .add(android.R.id.content, host, "chat_sessions")
+                .commitNow();
+
+        host.openSavedSession("sess-recreate", false);
+        ChatFragment originalChild = host.getActiveChatFragment();
+        assertNotNull(originalChild);
+        android.widget.EditText input = originalChild.getView().findViewById(R.id.chat_msg_input);
+        input.setText("unsent draft message");
+
+        controller.recreate();
+
+        ChatSessionsFragment restoredHost = (ChatSessionsFragment) controller.get()
+                .getSupportFragmentManager().findFragmentByTag("chat_sessions");
+        assertNotNull(restoredHost);
+        assertTrue(restoredHost.isShowingChild());
+        ChatFragment restoredChild = restoredHost.getActiveChatFragment();
+        assertNotNull(restoredChild);
+        assertEquals("sess-recreate", restoredChild.getChatSession().getId());
+        android.widget.EditText restoredInput = restoredChild.getView().findViewById(R.id.chat_msg_input);
+        assertEquals("Restored child ChatFragment must preserve unsent draft text",
+                "unsent draft message", restoredInput.getText().toString());
+    }
 }

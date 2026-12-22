@@ -74,9 +74,11 @@ public class ChatSession {
     private final ToolExecutionManager mToolExecutionManager;
     private final AiRouter mAiRouter;
     private final ChatHistoryStore mHistoryStore;
+    private final Object mPersistLock = new Object();
     private WorkspaceChangesetTracker mChangesetTracker;
 
     private volatile boolean mPersisted;
+    private volatile boolean mDeleted;
     private volatile ChatSessionRecord.Status mStatus = ChatSessionRecord.Status.IDLE;
     private String mLastToolName;
     private String mLastProvider;
@@ -113,7 +115,7 @@ public class ChatSession {
         this.mPersisted = false;
 
         this.mMcpClientManager.setOnSkillLoadedListener(skills -> {
-            if (mHistoryStore != null && mPersisted) {
+            if (mHistoryStore != null && mPersisted && !mDeleted) {
                 mHistoryStore.updateLoadedSkills(mId, skills);
             }
         });
@@ -148,7 +150,7 @@ public class ChatSession {
         }
 
         this.mMcpClientManager.setOnSkillLoadedListener(skills -> {
-            if (mHistoryStore != null && mPersisted) {
+            if (mHistoryStore != null && mPersisted && !mDeleted) {
                 mHistoryStore.updateLoadedSkills(mId, skills);
             }
         });
@@ -207,6 +209,10 @@ public class ChatSession {
         return mPersisted;
     }
 
+    public boolean isDeleted() {
+        return mDeleted;
+    }
+
     public String getLastProvider() {
         return mLastProvider;
     }
@@ -224,7 +230,7 @@ public class ChatSession {
         if (this.mMcpClientManager != null) {
             this.mMcpClientManager.setWorkspacePath(workspacePath);
         }
-        if (mHistoryStore != null && mPersisted) {
+        if (mHistoryStore != null && mPersisted && !mDeleted) {
             mHistoryStore.updateWorkspacePath(mId, workspacePath);
         }
     }
@@ -247,7 +253,7 @@ public class ChatSession {
                 new WorkspaceChangesetTracker.Listener() {
                     @Override
                     public void onChangeRecorded(WorkspaceChangesetTracker.FileChangeRecord record) {
-                        if (mPersisted && record != null && record.getBackupFile() != null) {
+                        if (mPersisted && !mDeleted && record != null && record.getBackupFile() != null) {
                             mHistoryStore.upsertChangesetEntry(mId, record.getFilePath(),
                                     record.getChangeType(), record.getBackupFile().getAbsolutePath());
                         }
@@ -255,14 +261,14 @@ public class ChatSession {
 
                     @Override
                     public void onChangeRemoved(String filePath) {
-                        if (mPersisted) {
+                        if (mPersisted && !mDeleted) {
                             mHistoryStore.deleteChangesetEntry(mId, filePath);
                         }
                     }
 
                     @Override
                     public void onCleared() {
-                        if (mPersisted) {
+                        if (mPersisted && !mDeleted) {
                             mHistoryStore.clearChangesets(mId);
                         }
                     }
@@ -328,14 +334,24 @@ public class ChatSession {
 
     public void stopAgentExecution() {
         LogViewerService.getInstance().i(TAG, "Agent execution stop requested by user.");
-        new Thread(new Runnable() { @Override public void run() { AutomatorMcpServer.endSessionIfActive(); } }, "automator-end").start();
-
+        new Thread(AutomatorMcpServer::endSessionIfActive, "automator-end").start();
         mStopRequested = true;
-        synchronized (this) {
-            mIsLoading = false;
-            mStatus = ChatSessionRecord.Status.STOPPED;
+        appendAndPersist(null, ChatSessionRecord.Status.STOPPED, false, false, null);
+        notifyLoading(false);
+    }
+
+    /** Stops and invalidates a deleted session so stale hosts cannot write back to SQLite. */
+    public void markDeleted() {
+        mStopRequested = true;
+        synchronized (mPersistLock) {
+            mDeleted = true;
+            mPersisted = false;
+            synchronized (this) {
+                mIsLoading = false;
+                mStatus = ChatSessionRecord.Status.STOPPED;
+            }
         }
-        persistStatus(ChatSessionRecord.Status.STOPPED);
+        new Thread(AutomatorMcpServer::endSessionIfActive, "automator-end").start();
         notifyLoading(false);
     }
 
@@ -363,12 +379,17 @@ public class ChatSession {
 
     /** Continues a session that was interrupted by a crash/kill without requiring a new user prompt. */
     public void resumeInterrupted(final Context context) {
-        synchronized (this) {
-            if (mIsLoading) return;
-            mIsLoading = true;
-            mStatus = ChatSessionRecord.Status.RUNNING;
+        synchronized (mPersistLock) {
+            if (mDeleted) return;
+            synchronized (this) {
+                if (mIsLoading) return;
+                mIsLoading = true;
+                mStatus = ChatSessionRecord.Status.RUNNING;
+            }
+            if (mHistoryStore != null && mPersisted) {
+                mHistoryStore.updateStatus(mId, ChatSessionRecord.Status.RUNNING);
+            }
         }
-        persistStatus(ChatSessionRecord.Status.RUNNING);
         AutomatorMcpServer.resumeIfActive();
         mStopRequested = false;
         notifyLoading(true);
@@ -376,27 +397,27 @@ public class ChatSession {
     }
 
     public void retry(final Context context) {
-        boolean removedError = false;
-        synchronized (this) {
-            if (mIsLoading) return;
-            if (!mMessages.isEmpty()) {
-                ChatMessage last = mMessages.get(mMessages.size() - 1);
-                if (last.isError() || last.getType() == ChatMessage.MessageType.ERROR) {
-                    mMessages.remove(mMessages.size() - 1);
-                    removedError = true;
+        synchronized (mPersistLock) {
+            if (mDeleted) return;
+            boolean removedError = false;
+            synchronized (this) {
+                if (mIsLoading) return;
+                if (!mMessages.isEmpty()) {
+                    ChatMessage last = mMessages.get(mMessages.size() - 1);
+                    if (last.isError() || last.getType() == ChatMessage.MessageType.ERROR) {
+                        mMessages.remove(mMessages.size() - 1);
+                        removedError = true;
+                    }
                 }
+                mIsLoading = true;
+                mStatus = ChatSessionRecord.Status.RUNNING;
             }
-            mIsLoading = true;
-            mStatus = ChatSessionRecord.Status.RUNNING;
-        }
-        if (mHistoryStore != null && mPersisted) {
-            if (removedError) {
-                mHistoryStore.deleteLastErrorMessage(mId);
+            if (mHistoryStore != null && mPersisted) {
+                if (removedError) mHistoryStore.deleteLastErrorMessage(mId);
+                mHistoryStore.updateStatus(mId, ChatSessionRecord.Status.RUNNING);
             }
-            mHistoryStore.updateStatus(mId, ChatSessionRecord.Status.RUNNING);
         }
         AutomatorMcpServer.resumeIfActive();
-
         mStopRequested = false;
         notifyLoading(true);
         startAgentLoop(context);
@@ -407,23 +428,19 @@ public class ChatSession {
     }
 
     public void addUserMessage(final Context context, final String userText, final List<ChatAttachment> attachments) {
-        if (userText == null || userText.trim().isEmpty()) return;
+        if (mDeleted || userText == null || userText.trim().isEmpty()) return;
 
         McpService.ensureStarted();
         mStopRequested = false;
         AutomatorMcpServer.resumeIfActive();
 
-        String messageToStore = userText;
-        if (messageToStore.length() > MAX_INPUT_CHARS) {
-            messageToStore = messageToStore.substring(0, MAX_INPUT_CHARS);
-        }
+        String messageToStore = userText.length() > MAX_INPUT_CHARS
+                ? userText.substring(0, MAX_INPUT_CHARS) : userText;
         Agent newActiveAgent = null;
         String trimmed = userText.trim();
         if (trimmed.startsWith("/")) {
             int spaceIdx = trimmed.indexOf(" ");
-            String cmdName = spaceIdx > 0 ? trimmed.substring(1, spaceIdx) : trimmed.substring(1);
-            cmdName = cmdName.toLowerCase().trim();
-
+            String cmdName = (spaceIdx > 0 ? trimmed.substring(1, spaceIdx) : trimmed.substring(1)).toLowerCase().trim();
             Skill matchedSkill = resolveSkill(cmdName);
             Agent matchedAgent = matchedSkill == null ? AgentScanner.findAgent(mWorkspacePath, cmdName) : null;
 
@@ -441,39 +458,10 @@ public class ChatSession {
                 ? new ChatMessage("User", messageToStore, true, attachments)
                 : new ChatMessage("User", messageToStore, true);
 
-        boolean firstPersist = false;
-        List<ChatMessage> initialMessages = null;
-        List<ChatSessionRecord.Permission> initialPermissions = null;
-        List<WorkspaceChangesetTracker.FileChangeRecord> initialChangesets = null;
-        ChatSessionRecord initialRecord = null;
-
-        synchronized (this) {
-            mMessages.add(userMsg);
-            mIsLoading = true;
-            mStatus = ChatSessionRecord.Status.RUNNING;
-            if (mTitle == null || mTitle.isEmpty()) {
-                mTitle = deriveTitle(messageToStore);
-            }
-            if (mHistoryStore != null && !mPersisted) {
-                mPersisted = true;
-                firstPersist = true;
-                initialMessages = new ArrayList<>(mMessages);
-                initialPermissions = new ArrayList<>(mPermissions);
-                initialChangesets = mChangesetTracker != null ? mChangesetTracker.getChanges() : null;
-                initialRecord = buildSessionRecordLocked();
-            }
+        if (!appendAndPersist(Collections.singletonList(userMsg),
+                ChatSessionRecord.Status.RUNNING, true, true, messageToStore)) {
+            return;
         }
-
-        if (mHistoryStore != null) {
-            if (firstPersist) {
-                mHistoryStore.saveSessionWithInitialState(initialRecord, initialMessages, initialPermissions, initialChangesets);
-            } else {
-                mHistoryStore.appendMessage(mId, userMsg);
-                mHistoryStore.updateActiveAgent(mId, newActiveAgent != null ? newActiveAgent.getName() : null);
-                mHistoryStore.updateStatus(mId, ChatSessionRecord.Status.RUNNING);
-            }
-        }
-
         notifyMessageAdded(userMsg);
         notifyLoading(true);
         startAgentLoop(context);
@@ -488,7 +476,7 @@ public class ChatSession {
             mIsAgentLoopRunning = true;
         }
         mLastToolName = null;
-        if (mHistoryStore != null && mPersisted) {
+        if (mHistoryStore != null && mPersisted && !mDeleted) {
             mHistoryStore.updateLastTool(mId, null);
         }
         new Thread(new Runnable() {
@@ -540,7 +528,7 @@ public class ChatSession {
         if (!Objects.equals(mLastProvider, activeProviderName) || !Objects.equals(mLastModel, activeModelName)) {
             mLastProvider = activeProviderName;
             mLastModel = activeModelName;
-            if (mHistoryStore != null && mPersisted) {
+            if (mHistoryStore != null && mPersisted && !mDeleted) {
                 mHistoryStore.updateLastModel(mId, activeProviderName, activeModelName);
             }
         }
@@ -661,14 +649,8 @@ public class ChatSession {
                             ChatMessage.MessageType.TOOL_CALL, "tool", null).withModel(activeProviderName, activeModelName);
                     ChatMessage toolResultMsg = new ChatMessage("System Tool", errorMsg, true,
                             ChatMessage.MessageType.ERROR, "tool", null);
-                    synchronized (ChatSession.this) {
-                        mMessages.add(modelCallMsg);
-                        mMessages.add(toolResultMsg);
-                        mIsLoading = false;
-                        mStatus = ChatSessionRecord.Status.ERROR;
-                    }
-                    persistMessages(Arrays.asList(modelCallMsg, toolResultMsg));
-                    persistStatus(ChatSessionRecord.Status.ERROR);
+                    appendAndPersist(Arrays.asList(modelCallMsg, toolResultMsg),
+                            ChatSessionRecord.Status.ERROR, false, false, null);
                     notifyMessageAdded(modelCallMsg);
                     notifyMessageAdded(toolResultMsg);
                     notifyLoading(false);
@@ -688,12 +670,9 @@ public class ChatSession {
         // A cap on consecutive nudges is tracked as a future enhancement (issue #34).
         ChatMessage replyMsg = new ChatMessage(GENERIC_ASSISTANT_SENDER, rawReply, false).withModel(activeProviderName, activeModelName);
         ChatMessage nudgeMsg = new ChatMessage("System Tool", AgentLoopController.nudgeFor(mLastToolName), true);
-        synchronized (this) {
-            mMessages.add(replyMsg);
-            mMessages.add(nudgeMsg);
+        if (appendAndPersist(Arrays.asList(replyMsg, nudgeMsg), null, null, false, null)) {
+            notifyMessageAdded(replyMsg);
         }
-        persistMessages(Arrays.asList(replyMsg, nudgeMsg));
-        notifyMessageAdded(replyMsg);
         return StepResult.CONTINUE;
     }
 
@@ -764,11 +743,7 @@ public class ChatSession {
                 false, ChatMessage.MessageType.TOOL_CALL, toolName, args).withModel(providerName, modelId));
         ChatMessage toolResultMsg = turnCall.linkResult(new ChatMessage("System Tool", note, true,
                 ChatMessage.MessageType.ERROR, toolName, null));
-        synchronized (ChatSession.this) {
-            mMessages.add(modelCallMsg);
-            mMessages.add(toolResultMsg);
-        }
-        persistMessages(Arrays.asList(modelCallMsg, toolResultMsg));
+        appendAndPersist(Arrays.asList(modelCallMsg, toolResultMsg), null, null, false, null);
         postToolStatusMessage(note, ChatMessage.MessageType.ERROR, toolName, args);
     }
 
@@ -781,7 +756,7 @@ public class ChatSession {
         String callText = toolCallObj.toString();
 
         mLastToolName = toolName;
-        if (mHistoryStore != null && mPersisted) {
+        if (mHistoryStore != null && mPersisted && !mDeleted) {
             mHistoryStore.updateLastTool(mId, toolName);
         }
 
@@ -802,11 +777,9 @@ public class ChatSession {
                 LogViewerService.getInstance().i(TAG, "task_complete called but new interjected user message detected. Continuing agent loop.");
                 if (!summary.isEmpty()) {
                     ChatMessage assistantMsg = new ChatMessage(GENERIC_ASSISTANT_SENDER, summary, false).withModel(providerName, modelId);
-                    synchronized (ChatSession.this) {
-                        mMessages.add(assistantMsg);
+                    if (appendAndPersist(Collections.singletonList(assistantMsg), null, null, false, null)) {
+                        notifyMessageAdded(assistantMsg);
                     }
-                    persistMessage(assistantMsg);
-                    notifyMessageAdded(assistantMsg);
                 }
                 return StepResult.CONTINUE;
             }
@@ -870,10 +843,7 @@ public class ChatSession {
         // Persist the model's tool call BEFORE executing the tool so a mid-tool crash preserves the call.
         ChatMessage modelCallMsg = turnCall.linkCall(new ChatMessage(GENERIC_ASSISTANT_SENDER, callText, false,
                 ChatMessage.MessageType.TOOL_CALL, toolName, args).withModel(providerName, modelId));
-        synchronized (ChatSession.this) {
-            mMessages.add(modelCallMsg);
-        }
-        persistMessage(modelCallMsg);
+        appendAndPersist(Collections.singletonList(modelCallMsg), null, null, false, null);
 
         // Execute tool with context pass-through
         mAgentLoop.setState(AgentLoopController.State.EXECUTING_TOOL);
@@ -893,20 +863,17 @@ public class ChatSession {
         ChatMessage imageMsg = null;
         List<ChatMessage> toPersist = new ArrayList<>(2);
         toPersist.add(toolResultMsg);
-        synchronized (ChatSession.this) {
-            mMessages.add(toolResultMsg);
-            if (!imageBase64.isEmpty()) {
-                List<ChatAttachment> shot = new ArrayList<>();
-                byte[] imgBytes = Base64.decode(imageBase64, Base64.DEFAULT);
-                Bitmap thumb = BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.length);
-                shot.add(new ChatAttachment(toolName + ".jpg", imageMime, imageBase64, ChatAttachment.AttachmentType.PHOTO, thumb));
-                imageMsg = ChatMessage.toolImage(toolName, "Image returned by " + toolName + ":", shot);
-                mMessages.add(imageMsg);
-                toPersist.add(imageMsg);
-            }
+        if (!imageBase64.isEmpty()) {
+            byte[] imgBytes = Base64.decode(imageBase64, Base64.DEFAULT);
+            Bitmap thumb = BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.length);
+            imageMsg = ChatMessage.toolImage(toolName, "Image returned by " + toolName + ":",
+                    Collections.singletonList(new ChatAttachment(toolName + ".jpg", imageMime, imageBase64,
+                            ChatAttachment.AttachmentType.PHOTO, thumb)));
+            toPersist.add(imageMsg);
         }
-        persistMessages(toPersist);
-        if (imageMsg != null) notifyMessageAdded(imageMsg);
+        if (appendAndPersist(toPersist, null, null, false, null) && imageMsg != null) {
+            notifyMessageAdded(imageMsg);
+        }
 
         // If execution caused an error, notify UI
         if (toolResult.isError()) {
@@ -929,66 +896,37 @@ public class ChatSession {
     private void recordBlockedToolCall(String providerName, String modelId, TurnCall turnCall, String callText,
                                        String toolName, JSONObject args, String blockedMsg) {
         postToolStatusMessage(blockedMsg, ChatMessage.MessageType.ERROR, toolName, args);
-
         ChatMessage modelCallMsg = turnCall.linkCall(new ChatMessage(GENERIC_ASSISTANT_SENDER, callText, false,
                 ChatMessage.MessageType.TOOL_CALL, toolName, args).withModel(providerName, modelId));
         ChatMessage toolResultMsg = turnCall.linkResult(new ChatMessage("System Tool", blockedMsg, true,
                 ChatMessage.MessageType.ERROR, toolName, null));
-        synchronized (ChatSession.this) {
-            mMessages.add(modelCallMsg);
-            mMessages.add(toolResultMsg);
-        }
-        persistMessages(Arrays.asList(modelCallMsg, toolResultMsg));
+        appendAndPersist(Arrays.asList(modelCallMsg, toolResultMsg), null, null, false, null);
     }
 
     /**
-     * Heals sessions that crashed mid-turn: any trailing linked TOOL_CALL without a matching result gets a
+     * Heals sessions that crashed mid-turn: any linked TOOL_CALL without a matching result gets a
      * persisted interrupted-result message so provider APIs accept the restored conversation cleanly.
      */
     private void recoverInterruptedTurn() {
         List<ChatMessage> syntheticResults = new ArrayList<>();
         synchronized (this) {
-            if (!mMessages.isEmpty()) {
-                ChatMessage last = mMessages.get(mMessages.size() - 1);
-                String tailTurnId = last.getTurnId();
-                if (tailTurnId != null && (last.getType() == ChatMessage.MessageType.TOOL_CALL
-                        || last.getType() == ChatMessage.MessageType.TOOL_RESULT
-                        || last.getType() == ChatMessage.MessageType.ERROR)) {
-                    int start = mMessages.size() - 1;
-                    while (start > 0 && tailTurnId.equals(mMessages.get(start - 1).getTurnId())) {
-                        start--;
-                    }
-                    Map<String, ChatMessage> calls = new LinkedHashMap<>();
-                    Set<String> completedIds = new HashSet<>();
-                    for (int i = start; i < mMessages.size(); i++) {
-                        ChatMessage msg = mMessages.get(i);
-                        if (msg.getCallId() == null) continue;
-                        if (msg.getType() == ChatMessage.MessageType.TOOL_CALL) {
-                            calls.put(msg.getCallId(), msg);
-                        } else if (msg.getType() == ChatMessage.MessageType.TOOL_RESULT
-                                || msg.getType() == ChatMessage.MessageType.ERROR) {
-                            completedIds.add(msg.getCallId());
-                        }
-                    }
-                    for (Map.Entry<String, ChatMessage> entry : calls.entrySet()) {
-                        if (!completedIds.contains(entry.getKey())) {
-                            ChatMessage orphanedCall = entry.getValue();
-                            ChatMessage result = new ChatMessage("System Tool", INTERRUPTED_TOOL_RESULT_TEXT, true,
-                                    ChatMessage.MessageType.ERROR, orphanedCall.getToolName(), null)
-                                    .withToolLink(orphanedCall.getCallId(), tailTurnId, null, null);
-                            mMessages.add(result);
-                            syntheticResults.add(result);
-                        }
-                    }
+            Map<String, ChatMessage> unclosedCalls = new LinkedHashMap<>();
+            for (ChatMessage msg : mMessages) {
+                if (msg.getCallId() == null || msg.getTurnId() == null) continue;
+                if (msg.getType() == ChatMessage.MessageType.TOOL_CALL) {
+                    unclosedCalls.put(msg.getCallId(), msg);
+                } else if (msg.getType() == ChatMessage.MessageType.TOOL_RESULT
+                        || msg.getType() == ChatMessage.MessageType.ERROR) {
+                    unclosedCalls.remove(msg.getCallId());
                 }
             }
-            mStatus = ChatSessionRecord.Status.INTERRUPTED;
-            mIsLoading = false;
+            for (ChatMessage orphanedCall : unclosedCalls.values()) {
+                syntheticResults.add(new ChatMessage("System Tool", INTERRUPTED_TOOL_RESULT_TEXT, true,
+                        ChatMessage.MessageType.ERROR, orphanedCall.getToolName(), null)
+                        .withToolLink(orphanedCall.getCallId(), orphanedCall.getTurnId(), null, null));
+            }
         }
-        if (!syntheticResults.isEmpty()) {
-            persistMessages(syntheticResults);
-        }
-        persistStatus(ChatSessionRecord.Status.INTERRUPTED);
+        appendAndPersist(syntheticResults, ChatSessionRecord.Status.INTERRUPTED, false, false, null);
     }
 
     private synchronized Boolean getSudoPermission() {
@@ -1026,8 +964,68 @@ public class ChatSession {
             }
             mPermissions.add(new ChatSessionRecord.Permission(type, normalizedTarget, granted, now));
         }
-        if (mHistoryStore != null && mPersisted) {
+        if (mHistoryStore != null && mPersisted && !mDeleted) {
             mHistoryStore.upsertPermission(mId, type, normalizedTarget, granted);
+        }
+    }
+
+    /**
+     * Atomically appends messages / updates status in memory and persists them in the exact same order
+     * under {@link #mPersistLock}, ensuring SQLite {@code seq} matches live {@link #mMessages} order
+     * and {@link #mPersisted} flips to {@code true} only after the initial transaction commits.
+     */
+    private boolean appendAndPersist(List<ChatMessage> newMessages,
+                                     ChatSessionRecord.Status newStatus,
+                                     Boolean newLoading,
+                                     boolean updateActiveAgent,
+                                     String titleSeed) {
+        synchronized (mPersistLock) {
+            if (mDeleted) return false;
+            ChatSessionRecord initialRecord = null;
+            List<ChatMessage> initialMessages = null;
+            List<ChatSessionRecord.Permission> initialPermissions = null;
+            List<WorkspaceChangesetTracker.FileChangeRecord> initialChangesets = null;
+            boolean alreadyPersisted;
+            synchronized (this) {
+                if (newMessages != null) {
+                    for (ChatMessage m : newMessages) {
+                        if (m != null) mMessages.add(m);
+                    }
+                }
+                if (newStatus != null) mStatus = newStatus;
+                if (newLoading != null) mIsLoading = newLoading;
+                if (titleSeed != null && (mTitle == null || mTitle.isEmpty())) {
+                    mTitle = deriveTitle(titleSeed);
+                }
+                alreadyPersisted = mPersisted;
+                if (mHistoryStore != null && !mPersisted && mTitle != null && !mTitle.isEmpty()) {
+                    initialMessages = new ArrayList<>(mMessages);
+                    initialPermissions = new ArrayList<>(mPermissions);
+                    initialChangesets = mChangesetTracker != null ? mChangesetTracker.getChanges() : null;
+                    initialRecord = buildSessionRecordLocked();
+                }
+            }
+            if (mHistoryStore != null) {
+                if (initialRecord != null) {
+                    if (mHistoryStore.saveSessionWithInitialState(initialRecord, initialMessages,
+                            initialPermissions, initialChangesets,
+                            ChatSessionManager.getInstance().getActiveSessionIds())) {
+                        mPersisted = true;
+                    }
+                } else if (alreadyPersisted) {
+                    if (newMessages != null && !newMessages.isEmpty()) {
+                        mHistoryStore.appendMessages(mId, newMessages);
+                    }
+                    if (updateActiveAgent) {
+                        Agent active = mActiveAgent;
+                        mHistoryStore.updateActiveAgent(mId, active != null ? active.getName() : null);
+                    }
+                    if (newStatus != null) {
+                        mHistoryStore.updateStatus(mId, newStatus);
+                    }
+                }
+            }
+            return true;
         }
     }
 
@@ -1035,43 +1033,16 @@ public class ChatSession {
         Agent agent = mActiveAgent;
         long now = System.currentTimeMillis();
         return new ChatSessionRecord(
-                mId,
-                mTitle,
-                mWorkspacePath,
-                agent != null ? agent.getName() : null,
-                mMcpClientManager.getLoadedSkills(),
-                mLastToolName,
-                mLastProvider,
-                mLastModel,
-                mStatus,
-                mCreatedAt,
-                now
-        );
-    }
-
-    private void persistMessage(ChatMessage msg) {
-        if (mHistoryStore != null && mPersisted && msg != null) {
-            mHistoryStore.appendMessage(mId, msg);
-        }
-    }
-
-    private void persistMessages(List<ChatMessage> msgs) {
-        if (mHistoryStore != null && mPersisted && msgs != null && !msgs.isEmpty()) {
-            mHistoryStore.appendMessages(mId, msgs);
-        }
-    }
-
-    private void persistStatus(ChatSessionRecord.Status status) {
-        if (mHistoryStore != null && mPersisted && status != null) {
-            mHistoryStore.updateStatus(mId, status);
-        }
+                mId, mTitle, mWorkspacePath, agent != null ? agent.getName() : null,
+                mMcpClientManager.getLoadedSkills(), mLastToolName, mLastProvider, mLastModel,
+                mStatus, mCreatedAt, now);
     }
 
     private static String deriveTitle(String userText) {
         if (userText == null) return "";
         String singleLine = userText.replaceAll("\\s+", " ").trim();
-        if (singleLine.length() <= MAX_TITLE_CHARS) return singleLine;
-        return singleLine.substring(0, MAX_TITLE_CHARS - 1).trim() + "…";
+        return singleLine.length() <= MAX_TITLE_CHARS
+                ? singleLine : singleLine.substring(0, MAX_TITLE_CHARS - 1).trim() + "…";
     }
 
     private static String buildActiveAgentSection(Agent agent) {
@@ -1090,21 +1061,16 @@ public class ChatSession {
         if (text == null || text.trim().isEmpty()) return;
         ChatMessage msg = new ChatMessage(GENERIC_ASSISTANT_SENDER, text, false, ChatMessage.MessageType.REASONING)
                 .withModel(providerName, modelId);
-        synchronized (this) {
-            mMessages.add(msg);
+        if (appendAndPersist(Collections.singletonList(msg), null, null, false, null)) {
+            notifyMessageAdded(msg);
         }
-        persistMessage(msg);
-        notifyMessageAdded(msg);
     }
 
     private void postToolStatusMessage(final String summaryText, final ChatMessage.MessageType type, final String toolName, final JSONObject toolArgs) {
-        mMainHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                ChatMessage toolMsg = new ChatMessage("System Tool", summaryText, false, type, toolName, toolArgs);
-                synchronized (ChatSession.this) {
-                    notifyMessageAdded(toolMsg);
-                }
+        mMainHandler.post(() -> {
+            ChatMessage toolMsg = new ChatMessage("System Tool", summaryText, false, type, toolName, toolArgs);
+            synchronized (ChatSession.this) {
+                notifyMessageAdded(toolMsg);
             }
         });
     }
@@ -1116,14 +1082,11 @@ public class ChatSession {
 
     private void finishLoading() {
         // agent loop ended (task_complete / stop / error): drop the Automator frame + bubble
-        new Thread(new Runnable() { @Override public void run() { AutomatorMcpServer.endSessionIfActive(); } }, "automator-end").start();
+        new Thread(AutomatorMcpServer::endSessionIfActive, "automator-end").start();
         ChatSessionRecord.Status nextStatus = mStopRequested
                 ? ChatSessionRecord.Status.STOPPED
                 : ChatSessionRecord.Status.IDLE;
-        synchronized (this) {
-            mStatus = nextStatus;
-        }
-        persistStatus(nextStatus);
+        appendAndPersist(null, nextStatus, null, false, null);
     }
 
     private void postAssistantResponse(final String reply) {
@@ -1137,59 +1100,45 @@ public class ChatSession {
         ChatSessionRecord.Status nextStatus = mStopRequested
                 ? ChatSessionRecord.Status.STOPPED
                 : ChatSessionRecord.Status.IDLE;
-        synchronized (this) {
-            mMessages.add(assistantMsg);
-            mStatus = nextStatus;
+        if (appendAndPersist(Collections.singletonList(assistantMsg), nextStatus, null, false, null)) {
+            notifyMessageAdded(assistantMsg);
         }
-        persistMessage(assistantMsg);
-        persistStatus(nextStatus);
-        notifyMessageAdded(assistantMsg);
     }
 
     private void postErrorResponse(final String errorMessage) {
         ChatMessage errorMsg = new ChatMessage("Error", errorMessage, false, ChatMessage.MessageType.ERROR);
-        synchronized (this) {
-            mMessages.add(errorMsg);
-            mStatus = ChatSessionRecord.Status.ERROR;
+        if (appendAndPersist(Collections.singletonList(errorMsg), ChatSessionRecord.Status.ERROR, null, false, null)) {
+            notifyMessageAdded(errorMsg);
         }
-        persistMessage(errorMsg);
-        persistStatus(ChatSessionRecord.Status.ERROR);
-        notifyMessageAdded(errorMsg);
     }
 
     private void notifyMessageAdded(final ChatMessage message) {
-        mMainHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                List<OnChatMessageListener> listeners;
-                synchronized (mListeners) {
-                    listeners = new ArrayList<>(mListeners);
-                }
-                for (OnChatMessageListener l : listeners) {
-                    try {
-                        l.onMessageAdded(message);
-                    } catch (Exception e) {
-                        LogViewerService.getInstance().e(TAG, "Error notifying message listener", e);
-                    }
+        mMainHandler.post(() -> {
+            List<OnChatMessageListener> listeners;
+            synchronized (mListeners) {
+                listeners = new ArrayList<>(mListeners);
+            }
+            for (OnChatMessageListener l : listeners) {
+                try {
+                    l.onMessageAdded(message);
+                } catch (Exception e) {
+                    LogViewerService.getInstance().e(TAG, "Error notifying message listener", e);
                 }
             }
         });
     }
 
     private void notifyLoading(final boolean isLoading) {
-        mMainHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                List<OnChatMessageListener> listeners;
-                synchronized (mListeners) {
-                    listeners = new ArrayList<>(mListeners);
-                }
-                for (OnChatMessageListener l : listeners) {
-                    try {
-                        l.onResponseLoading(isLoading);
-                    } catch (Exception e) {
-                        LogViewerService.getInstance().e(TAG, "Error notifying loading listener", e);
-                    }
+        mMainHandler.post(() -> {
+            List<OnChatMessageListener> listeners;
+            synchronized (mListeners) {
+                listeners = new ArrayList<>(mListeners);
+            }
+            for (OnChatMessageListener l : listeners) {
+                try {
+                    l.onResponseLoading(isLoading);
+                } catch (Exception e) {
+                    LogViewerService.getInstance().e(TAG, "Error notifying loading listener", e);
                 }
             }
         });

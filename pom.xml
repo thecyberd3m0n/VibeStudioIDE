@@ -184,6 +184,12 @@
             <artifactId>collection</artifactId>
             <version>1.4.0</version>
         </dependency>
+        <!-- ORMLite (SQLite ORM) -->
+        <dependency>
+            <groupId>com.j256.ormlite</groupId>
+            <artifactId>ormlite-android</artifactId>
+            <version>6.1</version>
+        </dependency>
 
         <!-- Testing Dependencies -->
         <dependency>

@@ -109,11 +109,7 @@ public class ChatSessionsFragment extends Fragment implements ChatFragment.Navig
         }
 
         if (mShowingChild && mActiveSessionId != null) {
-            Context ctx = getContext();
-            ChatSession session = ChatSessionManager.getInstance().getSession(mActiveSessionId);
-            if (session == null && ctx != null) {
-                session = ChatSessionManager.getInstance().restoreSession(ctx, mActiveSessionId);
-            }
+            ChatSession session = ChatSessionManager.getInstance().restoreSession(getContext(), mActiveSessionId);
             if (session != null) {
                 openSession(session, false);
             } else {
@@ -125,11 +121,7 @@ public class ChatSessionsFragment extends Fragment implements ChatFragment.Navig
             mDidInitialAutoOpen = true;
             String initialSessionId = getArguments() != null ? getArguments().getString(ARG_INITIAL_SESSION_ID) : null;
             if (initialSessionId != null) {
-                Context ctx = getContext();
-                ChatSession initial = ChatSessionManager.getInstance().getSession(initialSessionId);
-                if (initial == null && ctx != null) {
-                    initial = ChatSessionManager.getInstance().restoreSession(ctx, initialSessionId);
-                }
+                ChatSession initial = ChatSessionManager.getInstance().restoreSession(getContext(), initialSessionId);
                 if (initial != null) {
                     openSession(initial, false);
                 } else {
@@ -206,7 +198,7 @@ public class ChatSessionsFragment extends Fragment implements ChatFragment.Navig
     }
 
     public void closeActiveSession() {
-        if (mActiveSessionId != null && !isSessionOpenInOtherTab(mActiveSessionId)) {
+        if (mActiveSessionId != null && findOtherTabForSession(mActiveSessionId) == null) {
             ChatSessionManager.getInstance().closeSession(mActiveSessionId);
         }
         mActiveSessionId = null;
@@ -242,22 +234,10 @@ public class ChatSessionsFragment extends Fragment implements ChatFragment.Navig
         Context ctx = getContext();
         if (ctx == null || sessionId == null) return;
 
-        for (TabItem tab : TabManager.getInstance().getTabs()) {
-            if (tab.getType() != TabType.CHAT) continue;
-            Fragment f = tab.getFragment();
-            if (f instanceof ChatSessionsFragment) {
-                ChatSessionsFragment other = (ChatSessionsFragment) f;
-                if (other != this && other.mShowingChild && sessionId.equals(other.mActiveSessionId)) {
-                    TabManager.getInstance().selectTab(tab);
-                    return;
-                }
-            } else if (f instanceof ChatFragment) {
-                ChatSession s = ((ChatFragment) f).getChatSession();
-                if (s != null && sessionId.equals(s.getId())) {
-                    TabManager.getInstance().selectTab(tab);
-                    return;
-                }
-            }
+        TabItem existing = findOtherTabForSession(sessionId);
+        if (existing != null) {
+            TabManager.getInstance().selectTab(existing);
+            return;
         }
 
         ChatSession session = ChatSessionManager.getInstance().restoreSession(ctx, sessionId);
@@ -287,7 +267,7 @@ public class ChatSessionsFragment extends Fragment implements ChatFragment.Navig
         mActiveSessionId = null;
         final int navGen = ++mNavGeneration;
 
-        if (leavingSessionId != null && !isSessionOpenInOtherTab(leavingSessionId)) {
+        if (leavingSessionId != null && findOtherTabForSession(leavingSessionId) == null) {
             ChatSession leaving = ChatSessionManager.getInstance().getSession(leavingSessionId);
             if (leaving != null && !leaving.isPersisted() && !leaving.isLoading()) {
                 ChatSessionManager.getInstance().closeSession(leavingSessionId);
@@ -303,7 +283,7 @@ public class ChatSessionsFragment extends Fragment implements ChatFragment.Navig
             if (existing != null) {
                 childFm.beginTransaction().remove(existing).commitNowAllowingStateLoss();
             }
-            if (leavingSessionId != null && !isSessionOpenInOtherTab(leavingSessionId)) {
+            if (leavingSessionId != null && findOtherTabForSession(leavingSessionId) == null) {
                 ChatSession leaving = ChatSessionManager.getInstance().getSession(leavingSessionId);
                 if (leaving != null && !leaving.isLoading()) {
                     ChatSessionManager.getInstance().closeSession(leavingSessionId);
@@ -333,11 +313,15 @@ public class ChatSessionsFragment extends Fragment implements ChatFragment.Navig
         mShowingChild = true;
         final int navGen = ++mNavGeneration;
 
-        ChatFragment child = ChatFragment.newInstance(session);
-        getChildFragmentManager()
-                .beginTransaction()
-                .replace(R.id.chat_child_container, child, TAG_CHILD_CHAT)
-                .commitNowAllowingStateLoss();
+        Fragment existing = getChildFragmentManager().findFragmentByTag(TAG_CHILD_CHAT);
+        boolean reuseExisting = existing instanceof ChatFragment
+                && session.getId().equals(((ChatFragment) existing).getChatSession().getId());
+        if (!reuseExisting) {
+            getChildFragmentManager()
+                    .beginTransaction()
+                    .replace(R.id.chat_child_container, ChatFragment.newInstance(session), TAG_CHILD_CHAT)
+                    .commitNowAllowingStateLoss();
+        }
 
         if (animate) {
             slidePanes(mListPane, mChildContainer, true, navGen, null);
@@ -472,37 +456,54 @@ public class ChatSessionsFragment extends Fragment implements ChatFragment.Navig
         mObservedRunningSessions.clear();
     }
 
+    public void deleteSession(String sessionId) {
+        Context ctx = getContext();
+        if (ctx == null || sessionId == null) return;
+        ChatSessionManager.getInstance().deleteSavedSession(ctx, sessionId);
+        TabItem openTab;
+        while ((openTab = findOtherTabForSession(sessionId)) != null) {
+            if (!TabManager.getInstance().closeTab(openTab)) {
+                if (openTab.getFragment() instanceof ChatSessionsFragment) {
+                    ((ChatSessionsFragment) openTab.getFragment()).navigateBack();
+                }
+                break;
+            }
+        }
+        if (mShowingChild && sessionId.equals(mActiveSessionId)) {
+            navigateBack();
+        } else {
+            refreshSessions();
+        }
+    }
+
     private void confirmDeleteSession(String sessionId) {
         Context ctx = getContext();
         if (ctx == null || sessionId == null) return;
         new AlertDialog.Builder(new ContextThemeWrapper(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert))
                 .setTitle(R.string.chat_sessions_delete_title)
                 .setMessage(R.string.chat_sessions_delete_message)
-                .setPositiveButton(R.string.chat_sessions_delete_confirm, (dialog, which) -> {
-                    ChatSessionManager.getInstance().deleteSavedSession(ctx, sessionId);
-                    refreshSessions();
-                })
+                .setPositiveButton(R.string.chat_sessions_delete_confirm, (dialog, which) -> deleteSession(sessionId))
                 .setNegativeButton(R.string.onboarding_btn_cancel, null)
                 .show();
     }
 
-    private boolean isSessionOpenInOtherTab(String sessionId) {
+    @Nullable
+    private TabItem findOtherTabForSession(String sessionId) {
         for (TabItem tab : TabManager.getInstance().getTabs()) {
             if (tab.getType() != TabType.CHAT) continue;
             Fragment f = tab.getFragment();
             if (f == this) continue;
             if (f instanceof ChatSessionsFragment) {
                 ChatSessionsFragment other = (ChatSessionsFragment) f;
-                if (other.mShowingChild && sessionId.equals(other.mActiveSessionId)) {
-                    return true;
-                }
+                String otherId = other.mShowingChild ? other.mActiveSessionId
+                        : (!other.mDidInitialAutoOpen && other.getArguments() != null
+                                ? other.getArguments().getString(ARG_INITIAL_SESSION_ID) : null);
+                if (sessionId.equals(otherId)) return tab;
             } else if (f instanceof ChatFragment) {
                 ChatSession s = ((ChatFragment) f).getChatSession();
-                if (s != null && sessionId.equals(s.getId())) {
-                    return true;
-                }
+                if (s != null && sessionId.equals(s.getId())) return tab;
             }
         }
-        return false;
+        return null;
     }
 }

@@ -218,10 +218,11 @@ public class ChatSessionsListComponent {
                     statusBadge.setStatus(StatusBadgeView.Tone.NEUTRAL, R.string.chat_status_idle);
                     break;
             }
-            statusBadge.setClickable(clickableResume);
             statusBadge.setOnClickListener(clickableResume
                     ? v -> { if (mListener != null) mListener.onSessionResumeClicked(item.id); }
                     : null);
+            statusBadge.setClickable(clickableResume);
+            statusBadge.setFocusable(clickableResume);
         }
     }
 }

@@ -1,17 +1,20 @@
 package com.vibestudio.app.chat.history;
 
-import android.content.ContentValues;
 import android.content.Context;
-import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.util.Base64;
 
+import com.j256.ormlite.dao.Dao;
+import com.j256.ormlite.misc.TransactionManager;
+import com.j256.ormlite.stmt.DeleteBuilder;
+import com.j256.ormlite.stmt.QueryBuilder;
+import com.j256.ormlite.stmt.UpdateBuilder;
 import com.vibestudio.app.chat.model.ChatAttachment;
 import com.vibestudio.app.chat.model.ChatMessage;
 import com.vibestudio.app.chat.safety.WorkspaceChangesetTracker;
 import com.vibestudio.app.db.DatabaseHelper;
+import com.vibestudio.app.db.DbEntities;
 import com.vibestudio.app.service.LogViewerService;
 
 import org.json.JSONArray;
@@ -23,16 +26,16 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * Continuous, crash-safe SQLite persistence store for chat sessions, messages, attachments,
+ * Continuous, crash-safe ORMLite persistence store for chat sessions, messages, attachments,
  * permissions, and workspace changesets.
  */
 public class ChatHistoryStore {
@@ -51,10 +54,19 @@ public class ChatHistoryStore {
     private static Context sAppContext;
 
     private final DatabaseHelper mDbHelper;
+    private final Dao<DbEntities.ChatSessionRow, String> mSessionDao;
+    private final Dao<DbEntities.ChatMessageRow, Long> mMessageDao;
+    private final Dao<DbEntities.ChatAttachmentRow, String> mAttachmentDao;
+    private final Dao<DbEntities.ChatPermissionRow, Long> mPermissionDao;
+    private final Dao<DbEntities.ChatChangesetRow, Long> mChangesetDao;
     private final File mAttachmentsRoot;
     private final File mBackupsRoot;
     private final int mMaxSessions;
     private final Object mWriteLock = new Object();
+
+    private interface TxOp {
+        void run(long now) throws Exception;
+    }
 
     public static synchronized ChatHistoryStore getInstance(Context context) {
         if (context == null) return null;
@@ -68,6 +80,11 @@ public class ChatHistoryStore {
 
     ChatHistoryStore(Context context, DatabaseHelper dbHelper, int maxSessions) {
         this.mDbHelper = dbHelper;
+        this.mSessionDao = dbHelper.dao(DbEntities.ChatSessionRow.class);
+        this.mMessageDao = dbHelper.dao(DbEntities.ChatMessageRow.class);
+        this.mAttachmentDao = dbHelper.dao(DbEntities.ChatAttachmentRow.class);
+        this.mPermissionDao = dbHelper.dao(DbEntities.ChatPermissionRow.class);
+        this.mChangesetDao = dbHelper.dao(DbEntities.ChatChangesetRow.class);
         File filesDir = context != null && context.getFilesDir() != null ? context.getFilesDir() : new File(".");
         this.mAttachmentsRoot = new File(filesDir, "chat_attachments");
         this.mBackupsRoot = new File(filesDir, "chat_backups");
@@ -77,102 +94,92 @@ public class ChatHistoryStore {
     /** Dedicated persistent backup directory for a session's WorkspaceChangesetTracker. */
     public File getSessionBackupDir(String sessionId) {
         File dir = new File(mBackupsRoot, sessionId);
-        if (!dir.exists()) {
-            dir.mkdirs();
-        }
+        if (!dir.exists()) dir.mkdirs();
         return dir;
     }
 
     /** Atomically creates the session record, initial messages, permissions, and enforces the 200-session cap. */
-    public void saveSessionWithInitialState(ChatSessionRecord record,
-                                            List<ChatMessage> initialMessages,
-                                            List<ChatSessionRecord.Permission> initialPermissions,
-                                            List<WorkspaceChangesetTracker.FileChangeRecord> initialChangesets) {
-        if (record == null || record.getId() == null) return;
+    public boolean saveSessionWithInitialState(ChatSessionRecord record,
+                                               List<ChatMessage> initialMessages,
+                                               List<ChatSessionRecord.Permission> initialPermissions,
+                                               List<WorkspaceChangesetTracker.FileChangeRecord> initialChangesets) {
+        return saveSessionWithInitialState(record, initialMessages, initialPermissions, initialChangesets, null);
+    }
+
+    /** Atomically creates the session record, initial state, and enforces retention while skipping protected open sessions. */
+    public boolean saveSessionWithInitialState(ChatSessionRecord record,
+                                               List<ChatMessage> initialMessages,
+                                               List<ChatSessionRecord.Permission> initialPermissions,
+                                               List<WorkspaceChangesetTracker.FileChangeRecord> initialChangesets,
+                                               Collection<String> protectedSessionIds) {
+        if (record == null || record.getId() == null) return false;
         synchronized (mWriteLock) {
-            SQLiteDatabase db = mDbHelper.getWritableDatabase();
-            db.beginTransaction();
+            List<File> writtenFiles = new ArrayList<>();
             try {
-                ContentValues sessionVals = new ContentValues();
-                sessionVals.put("id", record.getId());
-                sessionVals.put("title", record.getTitle());
-                sessionVals.put("workspace_path", record.getWorkspacePath());
-                sessionVals.put("active_agent_name", record.getActiveAgentName());
-                sessionVals.put("loaded_skills_json", serializeSkills(record.getLoadedSkills()));
-                sessionVals.put("last_tool_name", record.getLastToolName());
-                sessionVals.put("last_provider", record.getLastProvider());
-                sessionVals.put("last_model", record.getLastModel());
-                sessionVals.put("status", record.getStatus().name());
-                sessionVals.put("created_at", record.getCreatedAt());
-                sessionVals.put("updated_at", record.getUpdatedAt());
-                db.insertOrThrow(DatabaseHelper.TABLE_CHAT_SESSIONS, null, sessionVals);
+                List<String> evictedIds = TransactionManager.callInTransaction(mDbHelper.getConnectionSource(), () -> {
+                    mSessionDao.create(toSessionRow(record));
 
-                if (initialMessages != null) {
-                    int seq = 0;
-                    for (ChatMessage msg : initialMessages) {
-                        insertMessageLocked(db, record.getId(), seq++, msg, record.getUpdatedAt());
-                    }
-                }
-
-                if (initialPermissions != null) {
-                    for (ChatSessionRecord.Permission perm : initialPermissions) {
-                        insertPermissionLocked(db, record.getId(), perm.getType(), perm.getTarget(), perm.isGranted(), perm.getCreatedAt());
-                    }
-                }
-
-                if (initialChangesets != null) {
-                    for (WorkspaceChangesetTracker.FileChangeRecord rec : initialChangesets) {
-                        if (rec.getBackupFile() != null) {
-                            insertChangesetLocked(db, record.getId(), rec.getFilePath(), rec.getChangeType(),
-                                    rec.getBackupFile().getAbsolutePath(), record.getUpdatedAt());
+                    if (initialMessages != null) {
+                        int seq = 0;
+                        for (ChatMessage msg : initialMessages) {
+                            insertMessageLocked(record.getId(), seq++, msg, record.getUpdatedAt(), writtenFiles);
                         }
                     }
-                }
+                    if (initialPermissions != null) {
+                        for (ChatSessionRecord.Permission perm : initialPermissions) {
+                            upsertPermissionLocked(record.getId(), perm.getType(), perm.getTarget(), perm.isGranted(), perm.getCreatedAt());
+                        }
+                    }
+                    if (initialChangesets != null) {
+                        for (WorkspaceChangesetTracker.FileChangeRecord rec : initialChangesets) {
+                            if (rec.getBackupFile() != null) {
+                                upsertChangesetLocked(record.getId(), rec.getFilePath(), rec.getChangeType(),
+                                        rec.getBackupFile().getAbsolutePath(), record.getUpdatedAt());
+                            }
+                        }
+                    }
 
-                List<String> evictedIds = findEvictedSessionIdsLocked(db, record.getId());
-                for (String evictedId : evictedIds) {
-                    db.delete(DatabaseHelper.TABLE_CHAT_SESSIONS, "id=?", new String[]{evictedId});
-                }
-
-                db.setTransactionSuccessful();
-                db.endTransaction();
+                    List<String> evicted = findEvictedSessionIdsLocked(record.getId(), protectedSessionIds);
+                    if (!evicted.isEmpty()) {
+                        mSessionDao.deleteIds(evicted);
+                    }
+                    return evicted;
+                });
 
                 for (String evictedId : evictedIds) {
                     deleteSessionFiles(evictedId);
                 }
+                return true;
             } catch (Exception e) {
-                if (db.inTransaction()) {
-                    db.endTransaction();
-                }
+                deleteFiles(writtenFiles);
                 LogViewerService.getInstance().e(TAG, "Failed to persist initial session " + record.getId(), e);
+                return false;
             }
         }
     }
 
-    public void appendMessage(String sessionId, ChatMessage message) {
-        if (sessionId == null || message == null) return;
-        appendMessages(sessionId, Collections.singletonList(message));
-    }
-
-    public void appendMessages(String sessionId, List<ChatMessage> messages) {
-        if (sessionId == null || messages == null || messages.isEmpty()) return;
-        long now = System.currentTimeMillis();
+    public boolean appendMessages(String sessionId, List<ChatMessage> messages) {
+        if (sessionId == null || messages == null || messages.isEmpty()) return false;
         synchronized (mWriteLock) {
-            SQLiteDatabase db = mDbHelper.getWritableDatabase();
-            db.beginTransaction();
+            List<File> writtenFiles = new ArrayList<>();
+            long now = System.currentTimeMillis();
             try {
-                int nextSeq = queryNextSeqLocked(db, sessionId);
-                for (ChatMessage msg : messages) {
-                    if (msg != null) {
-                        insertMessageLocked(db, sessionId, nextSeq++, msg, now);
+                TransactionManager.callInTransaction(mDbHelper.getConnectionSource(), () -> {
+                    DbEntities.ChatMessageRow last = queryLastMessageLocked(sessionId);
+                    int nextSeq = last != null ? last.seq + 1 : 0;
+                    for (ChatMessage msg : messages) {
+                        if (msg != null) {
+                            insertMessageLocked(sessionId, nextSeq++, msg, now, writtenFiles);
+                        }
                     }
-                }
-                touchSessionLocked(db, sessionId, now);
-                db.setTransactionSuccessful();
+                    touchSessionLocked(sessionId, now);
+                    return null;
+                });
+                return true;
             } catch (Exception e) {
+                deleteFiles(writtenFiles);
                 LogViewerService.getInstance().e(TAG, "Failed to append messages to session " + sessionId, e);
-            } finally {
-                db.endTransaction();
+                return false;
             }
         }
     }
@@ -181,175 +188,101 @@ public class ChatHistoryStore {
     public void deleteLastErrorMessage(String sessionId) {
         if (sessionId == null) return;
         synchronized (mWriteLock) {
-            SQLiteDatabase db = mDbHelper.getWritableDatabase();
-            db.beginTransaction();
             try {
-                long lastId = -1;
-                String lastType = null;
-                try (Cursor c = db.query(DatabaseHelper.TABLE_CHAT_MESSAGES,
-                        new String[]{"id", "type"},
-                        "session_id=?", new String[]{sessionId},
-                        null, null, "seq DESC", "1")) {
-                    if (c.moveToFirst()) {
-                        lastId = c.getLong(0);
-                        lastType = c.getString(1);
+                List<File> toDelete = TransactionManager.callInTransaction(mDbHelper.getConnectionSource(), () -> {
+                    DbEntities.ChatMessageRow last = queryLastMessageLocked(sessionId);
+                    if (last == null || last.type != ChatMessage.MessageType.ERROR) return null;
+
+                    List<File> files = new ArrayList<>();
+                    for (DbEntities.ChatAttachmentRow att : mAttachmentDao.queryForEq("message_id", last.id)) {
+                        files.add(new File(mAttachmentsRoot, att.relativePath));
                     }
-                }
-                if (lastId >= 0 && ChatMessage.MessageType.ERROR.name().equals(lastType)) {
-                    List<String> relPaths = new ArrayList<>();
-                    try (Cursor ac = db.query(DatabaseHelper.TABLE_CHAT_ATTACHMENTS,
-                            new String[]{"relative_path"},
-                            "message_id=?", new String[]{String.valueOf(lastId)},
-                            null, null, null)) {
-                        while (ac.moveToNext()) {
-                            relPaths.add(ac.getString(0));
-                        }
-                    }
-                    db.delete(DatabaseHelper.TABLE_CHAT_MESSAGES, "id=?", new String[]{String.valueOf(lastId)});
-                    touchSessionLocked(db, sessionId, System.currentTimeMillis());
-                    db.setTransactionSuccessful();
-                    db.endTransaction();
-                    for (String relPath : relPaths) {
-                        File f = new File(mAttachmentsRoot, relPath);
-                        if (f.exists()) f.delete();
-                    }
-                    return;
-                }
-                db.setTransactionSuccessful();
+                    mMessageDao.deleteById(last.id);
+                    touchSessionLocked(sessionId, System.currentTimeMillis());
+                    return files;
+                });
+                if (toDelete != null) deleteFiles(toDelete);
             } catch (Exception e) {
                 LogViewerService.getInstance().e(TAG, "Failed to delete last error message for " + sessionId, e);
-            } finally {
-                if (db.inTransaction()) db.endTransaction();
             }
         }
     }
 
     public void updateStatus(String sessionId, ChatSessionRecord.Status status) {
-        if (sessionId == null || status == null) return;
-        ContentValues vals = new ContentValues();
-        vals.put("status", status.name());
-        updateSessionFields(sessionId, vals);
+        if (status != null) updateSessionField(sessionId, "status", status);
     }
 
     public void updateWorkspacePath(String sessionId, String workspacePath) {
-        if (sessionId == null) return;
-        ContentValues vals = new ContentValues();
-        vals.put("workspace_path", workspacePath);
-        updateSessionFields(sessionId, vals);
+        updateSessionField(sessionId, "workspace_path", workspacePath);
     }
 
     public void updateActiveAgent(String sessionId, String activeAgentName) {
-        if (sessionId == null) return;
-        ContentValues vals = new ContentValues();
-        vals.put("active_agent_name", activeAgentName);
-        updateSessionFields(sessionId, vals);
+        updateSessionField(sessionId, "active_agent_name", activeAgentName);
     }
 
     public void updateLoadedSkills(String sessionId, Collection<String> loadedSkills) {
-        if (sessionId == null) return;
-        ContentValues vals = new ContentValues();
-        vals.put("loaded_skills_json", serializeSkills(loadedSkills));
-        updateSessionFields(sessionId, vals);
+        updateSessionField(sessionId, "loaded_skills_json", serializeSkills(loadedSkills));
     }
 
     public void updateLastTool(String sessionId, String lastToolName) {
-        if (sessionId == null) return;
-        ContentValues vals = new ContentValues();
-        vals.put("last_tool_name", lastToolName);
-        updateSessionFields(sessionId, vals);
+        updateSessionField(sessionId, "last_tool_name", lastToolName);
     }
 
     public void updateLastModel(String sessionId, String providerName, String modelId) {
         if (sessionId == null) return;
-        ContentValues vals = new ContentValues();
-        vals.put("last_provider", providerName);
-        vals.put("last_model", modelId);
-        updateSessionFields(sessionId, vals);
+        synchronized (mWriteLock) {
+            try {
+                UpdateBuilder<DbEntities.ChatSessionRow, String> ub = mSessionDao.updateBuilder();
+                ub.updateColumnValue("last_provider", providerName);
+                ub.updateColumnValue("last_model", modelId);
+                ub.updateColumnValue("updated_at", System.currentTimeMillis());
+                ub.where().eq("id", sessionId);
+                ub.update();
+            } catch (SQLException e) {
+                LogViewerService.getInstance().e(TAG, "Failed to update last model for " + sessionId, e);
+            }
+        }
     }
 
     public void upsertPermission(String sessionId, String permissionType, String target, boolean granted) {
-        if (sessionId == null || permissionType == null) return;
-        long now = System.currentTimeMillis();
-        synchronized (mWriteLock) {
-            SQLiteDatabase db = mDbHelper.getWritableDatabase();
-            db.beginTransaction();
-            try {
-                insertPermissionLocked(db, sessionId, permissionType, target, granted, now);
-                touchSessionLocked(db, sessionId, now);
-                db.setTransactionSuccessful();
-            } catch (Exception e) {
-                LogViewerService.getInstance().e(TAG, "Failed to upsert permission for " + sessionId, e);
-            } finally {
-                db.endTransaction();
-            }
-        }
+        if (permissionType == null) return;
+        runWriteTx(sessionId, "upsert permission", now ->
+                upsertPermissionLocked(sessionId, permissionType, target, granted, now));
     }
 
     public void upsertChangesetEntry(String sessionId, String filePath,
                                      WorkspaceChangesetTracker.ChangeType changeType, String backupPath) {
-        if (sessionId == null || filePath == null || changeType == null || backupPath == null) return;
-        long now = System.currentTimeMillis();
-        synchronized (mWriteLock) {
-            SQLiteDatabase db = mDbHelper.getWritableDatabase();
-            db.beginTransaction();
-            try {
-                insertChangesetLocked(db, sessionId, filePath, changeType, backupPath, now);
-                touchSessionLocked(db, sessionId, now);
-                db.setTransactionSuccessful();
-            } catch (Exception e) {
-                LogViewerService.getInstance().e(TAG, "Failed to upsert changeset for " + sessionId, e);
-            } finally {
-                db.endTransaction();
-            }
-        }
+        if (filePath == null || changeType == null || backupPath == null) return;
+        runWriteTx(sessionId, "upsert changeset", now ->
+                upsertChangesetLocked(sessionId, filePath, changeType, backupPath, now));
     }
 
     public void deleteChangesetEntry(String sessionId, String filePath) {
-        if (sessionId == null || filePath == null) return;
-        synchronized (mWriteLock) {
-            SQLiteDatabase db = mDbHelper.getWritableDatabase();
-            db.beginTransaction();
-            try {
-                db.delete(DatabaseHelper.TABLE_CHAT_CHANGESETS,
-                        "session_id=? AND file_path=?", new String[]{sessionId, filePath});
-                touchSessionLocked(db, sessionId, System.currentTimeMillis());
-                db.setTransactionSuccessful();
-            } catch (Exception e) {
-                LogViewerService.getInstance().e(TAG, "Failed to delete changeset entry for " + sessionId, e);
-            } finally {
-                db.endTransaction();
-            }
-        }
+        if (filePath == null) return;
+        runWriteTx(sessionId, "delete changeset entry", now -> {
+            DeleteBuilder<DbEntities.ChatChangesetRow, Long> db = mChangesetDao.deleteBuilder();
+            db.where().eq("session_id", sessionId).and().eq("file_path", filePath);
+            db.delete();
+        });
     }
 
     public void clearChangesets(String sessionId) {
-        if (sessionId == null) return;
-        synchronized (mWriteLock) {
-            SQLiteDatabase db = mDbHelper.getWritableDatabase();
-            db.beginTransaction();
-            try {
-                db.delete(DatabaseHelper.TABLE_CHAT_CHANGESETS, "session_id=?", new String[]{sessionId});
-                touchSessionLocked(db, sessionId, System.currentTimeMillis());
-                db.setTransactionSuccessful();
-            } catch (Exception e) {
-                LogViewerService.getInstance().e(TAG, "Failed to clear changesets for " + sessionId, e);
-            } finally {
-                db.endTransaction();
-            }
-        }
+        runWriteTx(sessionId, "clear changesets", now -> {
+            DeleteBuilder<DbEntities.ChatChangesetRow, Long> db = mChangesetDao.deleteBuilder();
+            db.where().eq("session_id", sessionId);
+            db.delete();
+        });
     }
 
     /** Lists all persisted sessions ordered by most recently updated first. */
     public List<ChatSessionRecord> listSessions() {
         List<ChatSessionRecord> results = new ArrayList<>();
-        SQLiteDatabase db = mDbHelper.getReadableDatabase();
-        try (Cursor c = db.query(DatabaseHelper.TABLE_CHAT_SESSIONS,
-                new String[]{"id", "title", "workspace_path", "active_agent_name", "loaded_skills_json",
-                        "last_tool_name", "last_provider", "last_model", "status", "created_at", "updated_at"},
-                null, null, null, null, "updated_at DESC")) {
-            while (c.moveToNext()) {
-                results.add(readSessionRecord(c));
+        try {
+            for (DbEntities.ChatSessionRow row : mSessionDao.queryBuilder().orderBy("updated_at", false).query()) {
+                results.add(toSessionRecord(row));
             }
+        } catch (SQLException e) {
+            LogViewerService.getInstance().e(TAG, "Failed to list sessions", e);
         }
         return results;
     }
@@ -357,98 +290,65 @@ public class ChatHistoryStore {
     /** Loads everything needed to reconstruct a ChatSession and populate all its views purely from DB. */
     public ChatSessionRecord.LoadedSession loadSession(String sessionId) {
         if (sessionId == null) return null;
-        SQLiteDatabase db = mDbHelper.getReadableDatabase();
+        try {
+            DbEntities.ChatSessionRow sessionRow = mSessionDao.queryForId(sessionId);
+            if (sessionRow == null) return null;
 
-        ChatSessionRecord session = null;
-        try (Cursor c = db.query(DatabaseHelper.TABLE_CHAT_SESSIONS,
-                new String[]{"id", "title", "workspace_path", "active_agent_name", "loaded_skills_json",
-                        "last_tool_name", "last_provider", "last_model", "status", "created_at", "updated_at"},
-                "id=?", new String[]{sessionId}, null, null, null)) {
-            if (c.moveToFirst()) {
-                session = readSessionRecord(c);
-            }
-        }
-        if (session == null) return null;
-
-        // Preload attachments grouped by message_id so messages load in a single pass.
-        Map<Long, List<ChatAttachment>> attachmentsByMessage = new LinkedHashMap<>();
-        try (Cursor ac = db.query(DatabaseHelper.TABLE_CHAT_ATTACHMENTS,
-                new String[]{"message_id", "name", "mime_type", "attachment_type", "relative_path"},
-                "session_id=?", new String[]{sessionId}, null, null, "message_id ASC, ordinal ASC")) {
-            while (ac.moveToNext()) {
-                long msgId = ac.getLong(0);
-                ChatAttachment attachment = hydrateAttachment(
-                        ac.getString(1), ac.getString(2), ac.getString(3), ac.getString(4));
-                if (attachment != null) {
-                    List<ChatAttachment> list = attachmentsByMessage.get(msgId);
-                    if (list == null) {
-                        list = new ArrayList<>();
-                        attachmentsByMessage.put(msgId, list);
-                    }
-                    list.add(attachment);
+            Map<Long, List<ChatAttachment>> attachmentsByMessage = new LinkedHashMap<>();
+            QueryBuilder<DbEntities.ChatAttachmentRow, String> aqb = mAttachmentDao.queryBuilder();
+            aqb.orderBy("message_id", true).orderBy("ordinal", true);
+            aqb.where().eq("session_id", sessionId);
+            for (DbEntities.ChatAttachmentRow attRow : aqb.query()) {
+                ChatAttachment att = hydrateAttachment(attRow);
+                if (att != null) {
+                    attachmentsByMessage.computeIfAbsent(attRow.messageId, k -> new ArrayList<>()).add(att);
                 }
             }
-        }
 
-        List<ChatMessage> messages = new ArrayList<>();
-        try (Cursor mc = db.query(DatabaseHelper.TABLE_CHAT_MESSAGES,
-                new String[]{"id", "role", "provider_name", "model_id", "text", "is_user", "type",
-                        "tool_name", "tool_args_json", "call_id", "turn_id", "call_state", "call_state_kind"},
-                "session_id=?", new String[]{sessionId}, null, null, "seq ASC")) {
-            while (mc.moveToNext()) {
-                long msgId = mc.getLong(0);
-                String role = mc.getString(1);
-                String providerName = mc.getString(2);
-                String modelId = mc.getString(3);
-                String text = mc.getString(4);
-                boolean isUser = mc.getInt(5) != 0;
-                ChatMessage.MessageType type = parseMessageType(mc.getString(6));
-                String toolName = mc.getString(7);
-                JSONObject toolArgs = parseJsonObject(mc.getString(8));
-                String callId = mc.getString(9);
-                String turnId = mc.getString(10);
-                String callState = mc.getString(11);
-                String callStateKind = mc.getString(12);
-                String sender = resolveSenderForRole(role, providerName, modelId);
-                List<ChatAttachment> atts = attachmentsByMessage.get(msgId);
-
-                messages.add(ChatMessage.fromHistory(sender, providerName, modelId, text, isUser, type,
-                        toolName, toolArgs, callId, turnId, callState, callStateKind, atts));
+            List<ChatMessage> messages = new ArrayList<>();
+            QueryBuilder<DbEntities.ChatMessageRow, Long> mqb = mMessageDao.queryBuilder();
+            mqb.orderBy("seq", true);
+            mqb.where().eq("session_id", sessionId);
+            for (DbEntities.ChatMessageRow m : mqb.query()) {
+                messages.add(ChatMessage.fromHistory(
+                        resolveSenderForRole(m.role, m.providerName, m.modelId),
+                        m.providerName, m.modelId, m.text, m.isUser, m.type,
+                        m.toolName, parseJsonObject(m.toolArgsJson),
+                        m.callId, m.turnId, m.callState, m.callStateKind,
+                        attachmentsByMessage.get(m.id)));
             }
-        }
 
-        List<ChatSessionRecord.Permission> permissions = new ArrayList<>();
-        try (Cursor pc = db.query(DatabaseHelper.TABLE_CHAT_SESSION_PERMISSIONS,
-                new String[]{"permission_type", "target", "granted", "created_at"},
-                "session_id=?", new String[]{sessionId}, null, null, "id ASC")) {
-            while (pc.moveToNext()) {
-                permissions.add(new ChatSessionRecord.Permission(
-                        pc.getString(0), pc.getString(1), pc.getInt(2) != 0, pc.getLong(3)));
+            List<ChatSessionRecord.Permission> permissions = new ArrayList<>();
+            QueryBuilder<DbEntities.ChatPermissionRow, Long> pqb = mPermissionDao.queryBuilder();
+            pqb.orderBy("id", true);
+            pqb.where().eq("session_id", sessionId);
+            for (DbEntities.ChatPermissionRow p : pqb.query()) {
+                permissions.add(new ChatSessionRecord.Permission(p.permissionType, p.target, p.granted, p.createdAt));
             }
-        }
 
-        List<ChatSessionRecord.ChangesetEntry> changesets = new ArrayList<>();
-        try (Cursor cc = db.query(DatabaseHelper.TABLE_CHAT_CHANGESETS,
-                new String[]{"file_path", "change_type", "backup_path", "created_at"},
-                "session_id=?", new String[]{sessionId}, null, null, "id ASC")) {
-            while (cc.moveToNext()) {
-                WorkspaceChangesetTracker.ChangeType changeType = parseChangeType(cc.getString(1));
-                if (changeType != null) {
-                    changesets.add(new ChatSessionRecord.ChangesetEntry(
-                            cc.getString(0), changeType, cc.getString(2), cc.getLong(3)));
+            List<ChatSessionRecord.ChangesetEntry> changesets = new ArrayList<>();
+            QueryBuilder<DbEntities.ChatChangesetRow, Long> cqb = mChangesetDao.queryBuilder();
+            cqb.orderBy("id", true);
+            cqb.where().eq("session_id", sessionId);
+            for (DbEntities.ChatChangesetRow c : cqb.query()) {
+                if (c.changeType != null) {
+                    changesets.add(new ChatSessionRecord.ChangesetEntry(c.filePath, c.changeType, c.backupPath, c.createdAt));
                 }
             }
-        }
 
-        return new ChatSessionRecord.LoadedSession(session, messages, permissions, changesets);
+            return new ChatSessionRecord.LoadedSession(toSessionRecord(sessionRow), messages, permissions, changesets);
+        } catch (SQLException e) {
+            LogViewerService.getInstance().e(TAG, "Failed to load session " + sessionId, e);
+            return null;
+        }
     }
 
     public boolean sessionExists(String sessionId) {
         if (sessionId == null) return false;
-        SQLiteDatabase db = mDbHelper.getReadableDatabase();
-        try (Cursor c = db.query(DatabaseHelper.TABLE_CHAT_SESSIONS,
-                new String[]{"1"}, "id=?", new String[]{sessionId}, null, null, null, "1")) {
-            return c.moveToFirst();
+        try {
+            return mSessionDao.idExists(sessionId);
+        } catch (SQLException e) {
+            return false;
         }
     }
 
@@ -456,35 +356,62 @@ public class ChatHistoryStore {
     public void deleteSession(String sessionId) {
         if (sessionId == null) return;
         synchronized (mWriteLock) {
-            SQLiteDatabase db = mDbHelper.getWritableDatabase();
-            db.delete(DatabaseHelper.TABLE_CHAT_SESSIONS, "id=?", new String[]{sessionId});
+            try {
+                mSessionDao.deleteById(sessionId);
+            } catch (SQLException e) {
+                LogViewerService.getInstance().e(TAG, "Failed to delete session " + sessionId, e);
+            }
             deleteSessionFiles(sessionId);
         }
     }
 
-    private void updateSessionFields(String sessionId, ContentValues vals) {
-        vals.put("updated_at", System.currentTimeMillis());
+    private void runWriteTx(String sessionId, String opName, TxOp op) {
+        if (sessionId == null) return;
+        long now = System.currentTimeMillis();
         synchronized (mWriteLock) {
-            SQLiteDatabase db = mDbHelper.getWritableDatabase();
-            db.update(DatabaseHelper.TABLE_CHAT_SESSIONS, vals, "id=?", new String[]{sessionId});
+            try {
+                TransactionManager.callInTransaction(mDbHelper.getConnectionSource(), () -> {
+                    op.run(now);
+                    touchSessionLocked(sessionId, now);
+                    return null;
+                });
+            } catch (Exception e) {
+                LogViewerService.getInstance().e(TAG, "Failed to " + opName + " for " + sessionId, e);
+            }
         }
     }
 
-    private void touchSessionLocked(SQLiteDatabase db, String sessionId, long now) {
-        ContentValues vals = new ContentValues();
-        vals.put("updated_at", now);
-        db.update(DatabaseHelper.TABLE_CHAT_SESSIONS, vals, "id=?", new String[]{sessionId});
-    }
-
-    private int queryNextSeqLocked(SQLiteDatabase db, String sessionId) {
-        try (Cursor c = db.rawQuery(
-                "SELECT COALESCE(MAX(seq), -1) + 1 FROM " + DatabaseHelper.TABLE_CHAT_MESSAGES + " WHERE session_id=?",
-                new String[]{sessionId})) {
-            return c.moveToFirst() ? c.getInt(0) : 0;
+    private void updateSessionField(String sessionId, String column, Object value) {
+        if (sessionId == null) return;
+        synchronized (mWriteLock) {
+            try {
+                UpdateBuilder<DbEntities.ChatSessionRow, String> ub = mSessionDao.updateBuilder();
+                ub.updateColumnValue(column, value);
+                ub.updateColumnValue("updated_at", System.currentTimeMillis());
+                ub.where().eq("id", sessionId);
+                ub.update();
+            } catch (SQLException e) {
+                LogViewerService.getInstance().e(TAG, "Failed to update " + column + " for " + sessionId, e);
+            }
         }
     }
 
-    private void insertMessageLocked(SQLiteDatabase db, String sessionId, int seq, ChatMessage msg, long createdAt) {
+    private void touchSessionLocked(String sessionId, long now) throws SQLException {
+        UpdateBuilder<DbEntities.ChatSessionRow, String> ub = mSessionDao.updateBuilder();
+        ub.updateColumnValue("updated_at", now);
+        ub.where().eq("id", sessionId);
+        ub.update();
+    }
+
+    private DbEntities.ChatMessageRow queryLastMessageLocked(String sessionId) throws SQLException {
+        QueryBuilder<DbEntities.ChatMessageRow, Long> qb = mMessageDao.queryBuilder();
+        qb.orderBy("seq", false);
+        qb.where().eq("session_id", sessionId);
+        return qb.queryForFirst();
+    }
+
+    private void insertMessageLocked(String sessionId, int seq, ChatMessage msg,
+                                     long createdAt, List<File> writtenFiles) throws SQLException, IOException {
         String role = deriveRole(msg);
         String providerName = msg.getProviderName();
         String modelId = msg.getModelId();
@@ -495,90 +422,148 @@ public class ChatHistoryStore {
             }
         }
 
-        ContentValues vals = new ContentValues();
-        vals.put("session_id", sessionId);
-        vals.put("seq", seq);
-        vals.put("role", role);
-        vals.put("provider_name", providerName);
-        vals.put("model_id", modelId);
-        vals.put("text", msg.getText());
-        vals.put("is_user", msg.isUser() ? 1 : 0);
-        vals.put("type", msg.getType().name());
-        vals.put("tool_name", msg.getToolName());
-        vals.put("tool_args_json", msg.getToolArgs() != null ? msg.getToolArgs().toString() : null);
-        vals.put("call_id", msg.getCallId());
-        vals.put("turn_id", msg.getTurnId());
-        vals.put("call_state", msg.getCallState());
-        vals.put("call_state_kind", msg.getCallStateKind());
-        vals.put("created_at", createdAt);
-
-        long messageId = db.insertOrThrow(DatabaseHelper.TABLE_CHAT_MESSAGES, null, vals);
+        DbEntities.ChatMessageRow row = new DbEntities.ChatMessageRow();
+        row.sessionId = sessionId;
+        row.seq = seq;
+        row.role = role;
+        row.providerName = providerName;
+        row.modelId = modelId;
+        row.text = msg.getText();
+        row.isUser = msg.isUser();
+        row.type = msg.getType();
+        row.toolName = msg.getToolName();
+        row.toolArgsJson = msg.getToolArgs() != null ? msg.getToolArgs().toString() : null;
+        row.callId = msg.getCallId();
+        row.turnId = msg.getTurnId();
+        row.callState = msg.getCallState();
+        row.callStateKind = msg.getCallStateKind();
+        row.createdAt = createdAt;
+        mMessageDao.create(row);
 
         List<ChatAttachment> attachments = msg.getAttachments();
-        if (!attachments.isEmpty()) {
-            File sessionAttDir = new File(mAttachmentsRoot, sessionId);
-            if (!sessionAttDir.exists()) {
-                sessionAttDir.mkdirs();
-            }
-            for (int i = 0; i < attachments.size(); i++) {
-                ChatAttachment att = attachments.get(i);
-                if (att == null) continue;
-                String attId = UUID.randomUUID().toString();
-                String relativePath = sessionId + "/" + attId + ".bin";
-                File outFile = new File(mAttachmentsRoot, relativePath);
-                byte[] bytes = decodeBase64Safe(att.getBase64Data());
-                writeFileBytes(outFile, bytes);
+        for (int i = 0; i < attachments.size(); i++) {
+            ChatAttachment att = attachments.get(i);
+            if (att == null) continue;
+            String attId = UUID.randomUUID().toString();
+            String relativePath = sessionId + "/" + attId + ".bin";
+            File outFile = new File(mAttachmentsRoot, relativePath);
+            byte[] bytes = decodeBase64Safe(att.getBase64Data());
+            writeFileBytes(outFile, bytes);
+            writtenFiles.add(outFile);
 
-                ContentValues attVals = new ContentValues();
-                attVals.put("id", attId);
-                attVals.put("message_id", messageId);
-                attVals.put("session_id", sessionId);
-                attVals.put("ordinal", i);
-                attVals.put("name", att.getName() != null ? att.getName() : "attachment");
-                attVals.put("mime_type", att.getMimeType() != null ? att.getMimeType() : "application/octet-stream");
-                attVals.put("attachment_type", att.getType() != null ? att.getType().name() : ChatAttachment.AttachmentType.FILE.name());
-                attVals.put("relative_path", relativePath);
-                attVals.put("byte_size", bytes.length);
-                db.insertOrThrow(DatabaseHelper.TABLE_CHAT_ATTACHMENTS, null, attVals);
-            }
+            DbEntities.ChatAttachmentRow attRow = new DbEntities.ChatAttachmentRow();
+            attRow.id = attId;
+            attRow.messageId = row.id;
+            attRow.sessionId = sessionId;
+            attRow.ordinal = i;
+            attRow.name = att.getName() != null ? att.getName() : "attachment";
+            attRow.mimeType = att.getMimeType() != null ? att.getMimeType() : "application/octet-stream";
+            attRow.attachmentType = att.getType() != null ? att.getType() : ChatAttachment.AttachmentType.FILE;
+            attRow.relativePath = relativePath;
+            attRow.byteSize = bytes.length;
+            mAttachmentDao.create(attRow);
         }
     }
 
-    private void insertPermissionLocked(SQLiteDatabase db, String sessionId, String type, String target, boolean granted, long createdAt) {
-        ContentValues vals = new ContentValues();
-        vals.put("session_id", sessionId);
-        vals.put("permission_type", type);
-        vals.put("target", target != null ? target : "");
-        vals.put("granted", granted ? 1 : 0);
-        vals.put("created_at", createdAt);
-        db.insertWithOnConflict(DatabaseHelper.TABLE_CHAT_SESSION_PERMISSIONS, null, vals, SQLiteDatabase.CONFLICT_REPLACE);
+    private void upsertPermissionLocked(String sessionId, String type, String target,
+                                        boolean granted, long createdAt) throws SQLException {
+        String normalizedTarget = target != null ? target : "";
+        DbEntities.ChatPermissionRow existing = mPermissionDao.queryBuilder()
+                .where().eq("session_id", sessionId)
+                .and().eq("permission_type", type)
+                .and().eq("target", normalizedTarget)
+                .queryForFirst();
+        if (existing != null) {
+            existing.granted = granted;
+            existing.createdAt = createdAt;
+            mPermissionDao.update(existing);
+        } else {
+            DbEntities.ChatPermissionRow row = new DbEntities.ChatPermissionRow();
+            row.sessionId = sessionId;
+            row.permissionType = type;
+            row.target = normalizedTarget;
+            row.granted = granted;
+            row.createdAt = createdAt;
+            mPermissionDao.create(row);
+        }
     }
 
-    private void insertChangesetLocked(SQLiteDatabase db, String sessionId, String filePath,
-                                       WorkspaceChangesetTracker.ChangeType changeType, String backupPath, long createdAt) {
-        ContentValues vals = new ContentValues();
-        vals.put("session_id", sessionId);
-        vals.put("file_path", filePath);
-        vals.put("change_type", changeType.name());
-        vals.put("backup_path", backupPath);
-        vals.put("created_at", createdAt);
-        db.insertWithOnConflict(DatabaseHelper.TABLE_CHAT_CHANGESETS, null, vals, SQLiteDatabase.CONFLICT_REPLACE);
+    private void upsertChangesetLocked(String sessionId, String filePath,
+                                       WorkspaceChangesetTracker.ChangeType changeType,
+                                       String backupPath, long createdAt) throws SQLException {
+        DbEntities.ChatChangesetRow existing = mChangesetDao.queryBuilder()
+                .where().eq("session_id", sessionId)
+                .and().eq("file_path", filePath)
+                .queryForFirst();
+        if (existing != null) {
+            existing.changeType = changeType;
+            existing.backupPath = backupPath;
+            existing.createdAt = createdAt;
+            mChangesetDao.update(existing);
+        } else {
+            DbEntities.ChatChangesetRow row = new DbEntities.ChatChangesetRow();
+            row.sessionId = sessionId;
+            row.filePath = filePath;
+            row.changeType = changeType;
+            row.backupPath = backupPath;
+            row.createdAt = createdAt;
+            mChangesetDao.create(row);
+        }
     }
 
-    private List<String> findEvictedSessionIdsLocked(SQLiteDatabase db, String keepSessionId) {
+    private List<String> findEvictedSessionIdsLocked(String keepSessionId,
+                                                     Collection<String> protectedSessionIds) throws SQLException {
+        List<DbEntities.ChatSessionRow> ordered = mSessionDao.queryBuilder()
+                .selectColumns("id")
+                .orderBy("updated_at", false)
+                .orderBy("created_at", false)
+                .query();
+        int protectedCount = 0;
+        for (DbEntities.ChatSessionRow row : ordered) {
+            if (row.id != null && (row.id.equals(keepSessionId)
+                    || (protectedSessionIds != null && protectedSessionIds.contains(row.id)))) {
+                protectedCount++;
+            }
+        }
+        int unprotectedBudget = Math.max(0, mMaxSessions - protectedCount);
+        int unprotectedKept = 0;
         List<String> evicted = new ArrayList<>();
-        try (Cursor c = db.rawQuery(
-                "SELECT id FROM " + DatabaseHelper.TABLE_CHAT_SESSIONS
-                        + " ORDER BY updated_at DESC, created_at DESC LIMIT -1 OFFSET ?",
-                new String[]{String.valueOf(mMaxSessions)})) {
-            while (c.moveToNext()) {
-                String id = c.getString(0);
-                if (id != null && !id.equals(keepSessionId)) {
-                    evicted.add(id);
-                }
+        for (DbEntities.ChatSessionRow row : ordered) {
+            String id = row.id;
+            if (id == null || id.equals(keepSessionId)
+                    || (protectedSessionIds != null && protectedSessionIds.contains(id))) {
+                continue;
+            }
+            if (unprotectedKept < unprotectedBudget) {
+                unprotectedKept++;
+            } else {
+                evicted.add(id);
             }
         }
         return evicted;
+    }
+
+    private static DbEntities.ChatSessionRow toSessionRow(ChatSessionRecord record) {
+        DbEntities.ChatSessionRow row = new DbEntities.ChatSessionRow();
+        row.id = record.getId();
+        row.title = record.getTitle();
+        row.workspacePath = record.getWorkspacePath();
+        row.activeAgentName = record.getActiveAgentName();
+        row.loadedSkillsJson = serializeSkills(record.getLoadedSkills());
+        row.lastToolName = record.getLastToolName();
+        row.lastProvider = record.getLastProvider();
+        row.lastModel = record.getLastModel();
+        row.status = record.getStatus();
+        row.createdAt = record.getCreatedAt();
+        row.updatedAt = record.getUpdatedAt();
+        return row;
+    }
+
+    private static ChatSessionRecord toSessionRecord(DbEntities.ChatSessionRow row) {
+        return new ChatSessionRecord(
+                row.id, row.title, row.workspacePath, row.activeAgentName,
+                deserializeSkills(row.loadedSkillsJson), row.lastToolName, row.lastProvider, row.lastModel,
+                row.status, row.createdAt, row.updatedAt);
     }
 
     private void deleteSessionFiles(String sessionId) {
@@ -586,18 +571,19 @@ public class ChatHistoryStore {
         deleteRecursively(new File(mBackupsRoot, sessionId));
     }
 
-    private ChatAttachment hydrateAttachment(String name, String mimeType, String typeStr, String relativePath) {
-        File file = new File(mAttachmentsRoot, relativePath);
-        byte[] bytes = readFileBytes(file);
-        if (bytes == null) return null;
-
-        String base64 = Base64.encodeToString(bytes, Base64.NO_WRAP);
-        ChatAttachment.AttachmentType attType = parseAttachmentType(typeStr);
-        Bitmap thumb = null;
-        if (mimeType != null && mimeType.startsWith("image/") && bytes.length > 0) {
-            thumb = decodeDownsampledThumbnail(bytes);
+    private static void deleteFiles(List<File> files) {
+        for (File f : files) {
+            if (f != null && f.exists()) f.delete();
         }
-        return new ChatAttachment(name, mimeType, base64, attType, thumb);
+    }
+
+    private ChatAttachment hydrateAttachment(DbEntities.ChatAttachmentRow row) {
+        byte[] bytes = readFileBytes(new File(mAttachmentsRoot, row.relativePath));
+        if (bytes == null) return null;
+        String base64 = Base64.encodeToString(bytes, Base64.NO_WRAP);
+        Bitmap thumb = (row.mimeType != null && row.mimeType.startsWith("image/") && bytes.length > 0)
+                ? decodeDownsampledThumbnail(bytes) : null;
+        return new ChatAttachment(row.name, row.mimeType, base64, row.attachmentType, thumb);
     }
 
     private static Bitmap decodeDownsampledThumbnail(byte[] bytes) {
@@ -618,33 +604,11 @@ public class ChatHistoryStore {
         }
     }
 
-    private static ChatSessionRecord readSessionRecord(Cursor c) {
-        return new ChatSessionRecord(
-                c.getString(0),
-                c.getString(1),
-                c.getString(2),
-                c.getString(3),
-                deserializeSkills(c.getString(4)),
-                c.getString(5),
-                c.getString(6),
-                c.getString(7),
-                ChatSessionRecord.Status.fromString(c.getString(8)),
-                c.getLong(9),
-                c.getLong(10)
-        );
-    }
-
     private static String deriveRole(ChatMessage msg) {
         String sender = msg.getSender();
-        if (msg.isUser()) {
-            return "System Tool".equals(sender) ? ROLE_SYSTEM_TOOL : ROLE_USER;
-        }
-        if ("System Tool".equals(sender)) {
-            return ROLE_SYSTEM_TOOL;
-        }
-        if (msg.getType() == ChatMessage.MessageType.ERROR && "Error".equals(sender)) {
-            return ROLE_ERROR;
-        }
+        if ("System Tool".equals(sender)) return ROLE_SYSTEM_TOOL;
+        if (msg.isUser()) return ROLE_USER;
+        if (msg.getType() == ChatMessage.MessageType.ERROR && "Error".equals(sender)) return ROLE_ERROR;
         return ROLE_ASSISTANT;
     }
 
@@ -659,9 +623,7 @@ public class ChatHistoryStore {
         JSONArray arr = new JSONArray();
         if (skills != null) {
             for (String s : skills) {
-                if (s != null && !s.trim().isEmpty()) {
-                    arr.put(s.trim());
-                }
+                if (s != null && !s.trim().isEmpty()) arr.put(s.trim());
             }
         }
         return arr.toString();
@@ -678,33 +640,6 @@ public class ChatHistoryStore {
             }
         } catch (JSONException ignored) {}
         return list;
-    }
-
-    private static ChatMessage.MessageType parseMessageType(String raw) {
-        if (raw == null) return ChatMessage.MessageType.NORMAL;
-        try {
-            return ChatMessage.MessageType.valueOf(raw);
-        } catch (IllegalArgumentException e) {
-            return ChatMessage.MessageType.NORMAL;
-        }
-    }
-
-    private static ChatAttachment.AttachmentType parseAttachmentType(String raw) {
-        if (raw == null) return ChatAttachment.AttachmentType.FILE;
-        try {
-            return ChatAttachment.AttachmentType.valueOf(raw);
-        } catch (IllegalArgumentException e) {
-            return ChatAttachment.AttachmentType.FILE;
-        }
-    }
-
-    private static WorkspaceChangesetTracker.ChangeType parseChangeType(String raw) {
-        if (raw == null) return null;
-        try {
-            return WorkspaceChangesetTracker.ChangeType.valueOf(raw);
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
     }
 
     private static JSONObject parseJsonObject(String raw) {
@@ -725,15 +660,16 @@ public class ChatHistoryStore {
         }
     }
 
-    private static void writeFileBytes(File file, byte[] bytes) {
+    private static void writeFileBytes(File file, byte[] bytes) throws IOException {
         File parent = file.getParentFile();
-        if (parent != null && !parent.exists()) {
-            parent.mkdirs();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
+            throw new IOException("Failed to create directory " + parent.getAbsolutePath());
         }
         try (FileOutputStream fos = new FileOutputStream(file)) {
             fos.write(bytes);
         } catch (IOException e) {
-            LogViewerService.getInstance().e(TAG, "Failed to write attachment file " + file.getAbsolutePath(), e);
+            if (file.exists()) file.delete();
+            throw e;
         }
     }
 
@@ -743,9 +679,7 @@ public class ChatHistoryStore {
              ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
             byte[] buf = new byte[8192];
             int n;
-            while ((n = fis.read(buf)) != -1) {
-                bos.write(buf, 0, n);
-            }
+            while ((n = fis.read(buf)) != -1) bos.write(buf, 0, n);
             return bos.toByteArray();
         } catch (IOException e) {
             LogViewerService.getInstance().e(TAG, "Failed to read attachment file " + file.getAbsolutePath(), e);
@@ -758,9 +692,7 @@ public class ChatHistoryStore {
         if (target.isDirectory()) {
             File[] children = target.listFiles();
             if (children != null) {
-                for (File child : children) {
-                    deleteRecursively(child);
-                }
+                for (File child : children) deleteRecursively(child);
             }
         }
         target.delete();

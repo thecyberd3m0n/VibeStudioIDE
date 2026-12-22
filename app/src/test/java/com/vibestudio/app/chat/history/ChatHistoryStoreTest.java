@@ -127,8 +127,8 @@ public class ChatHistoryStoreTest {
                 new ChatSessionRecord.Permission(ChatSessionRecord.Permission.TYPE_PATH, "/data/extra", true, now)
         );
 
-        mStore.saveSessionWithInitialState(initialRecord, Arrays.asList(welcome, userMsg), perms, tracker.getChanges());
-        mStore.appendMessages(sessionId, Arrays.asList(reasoning, toolCall, toolResult, finalReply));
+        assertTrue(mStore.saveSessionWithInitialState(initialRecord, Arrays.asList(welcome, userMsg), perms, tracker.getChanges()));
+        assertTrue(mStore.appendMessages(sessionId, Arrays.asList(reasoning, toolCall, toolResult, finalReply)));
 
         // Load purely from database
         ChatSessionRecord.LoadedSession loaded = mStore.loadSession(sessionId);
@@ -222,8 +222,52 @@ public class ChatHistoryStoreTest {
         assertEquals("sk-secret", upgraded.getApiKey("OpenAI"));
         assertTrue(upgraded.isEnvInitialized());
 
+        // Verify ORMLite upserts on upgraded v2 tables (update existing + insert new)
+        upgraded.saveApiKey("OpenAI", "sk-rotated");
+        upgraded.saveApiKey("Gemini", "gm-new");
+        assertEquals("sk-rotated", upgraded.getApiKey("OpenAI"));
+        assertEquals("gm-new", upgraded.getApiKey("Gemini"));
+        upgraded.setEnvInitialized(false);
+        upgraded.setSetting("custom_key", "custom_val");
+        assertFalse(upgraded.isEnvInitialized());
+        assertEquals("custom_val", upgraded.getSetting("custom_key"));
+
         ChatHistoryStore store = new ChatHistoryStore(mContext, upgraded, ChatHistoryStore.MAX_SESSIONS);
         assertTrue(store.listSessions().isEmpty());
+    }
+
+    @Test
+    public void deleteSessionCascadesChildRowsInOrmLiteTables() throws Exception {
+        long now = System.currentTimeMillis();
+        String sessionId = "session-cascade-1";
+        File backupFile = new File(mStore.getSessionBackupDir(sessionId), "backup.txt");
+        try (FileWriter fw = new FileWriter(backupFile)) {
+            fw.write("before");
+        }
+        String b64 = Base64.encodeToString("payload".getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+        ChatSessionRecord rec = new ChatSessionRecord(
+                sessionId, "Cascade test", null, null, Collections.emptyList(),
+                null, null, null, ChatSessionRecord.Status.IDLE, now, now);
+        ChatMessage msg = new ChatMessage("User", "hello", true,
+                Collections.singletonList(new ChatAttachment("f.txt", "text/plain", b64, ChatAttachment.AttachmentType.FILE)));
+        List<ChatSessionRecord.Permission> perms = Collections.singletonList(
+                new ChatSessionRecord.Permission(ChatSessionRecord.Permission.TYPE_SUDO, "", true, now));
+        List<WorkspaceChangesetTracker.FileChangeRecord> changes = Collections.singletonList(
+                new WorkspaceChangesetTracker.FileChangeRecord("/tmp/a.txt", WorkspaceChangesetTracker.ChangeType.MODIFIED, backupFile));
+
+        assertTrue(mStore.saveSessionWithInitialState(rec, Collections.singletonList(msg), perms, changes));
+        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatMessageRow.class).queryForEq("session_id", sessionId).size());
+        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatAttachmentRow.class).queryForEq("session_id", sessionId).size());
+        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatPermissionRow.class).queryForEq("session_id", sessionId).size());
+        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatChangesetRow.class).queryForEq("session_id", sessionId).size());
+
+        mStore.deleteSession(sessionId);
+
+        assertFalse(mStore.sessionExists(sessionId));
+        assertTrue(mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatMessageRow.class).queryForEq("session_id", sessionId).isEmpty());
+        assertTrue(mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatAttachmentRow.class).queryForEq("session_id", sessionId).isEmpty());
+        assertTrue(mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatPermissionRow.class).queryForEq("session_id", sessionId).isEmpty());
+        assertTrue(mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatChangesetRow.class).queryForEq("session_id", sessionId).isEmpty());
     }
 
     @Test
@@ -446,6 +490,254 @@ public class ChatHistoryStoreTest {
 
         // Clean up in-memory session
         ChatSessionManager.getInstance().closeSession(sessionId);
+    }
+
+    @Test
+    public void retentionSkipsProtectedOpenSessions() {
+        ChatHistoryStore cappedStore = new ChatHistoryStore(mContext, mDbHelper, 3);
+        long baseTime = 2_000_000L;
+
+        for (int i = 1; i <= 4; i++) {
+            String id = "open-sess-" + i;
+            String b64 = Base64.encodeToString(("open-" + i).getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+            ChatSessionRecord rec = new ChatSessionRecord(
+                    id, "Session " + i, null, null, Collections.emptyList(),
+                    null, null, null, ChatSessionRecord.Status.IDLE, baseTime + i, baseTime + i);
+            assertTrue(cappedStore.saveSessionWithInitialState(
+                    rec,
+                    Collections.singletonList(new ChatMessage("User", "msg " + i, true,
+                            Collections.singletonList(new ChatAttachment("a.txt", "text/plain", b64, ChatAttachment.AttachmentType.FILE)))),
+                    null,
+                    null,
+                    Collections.singleton("open-sess-1")));
+        }
+
+        // open-sess-1 is protected even though it is the oldest, so open-sess-2 is evicted instead
+        assertTrue(cappedStore.sessionExists("open-sess-1"));
+        assertTrue("Protected session attachments must not be deleted",
+                new File(mContext.getFilesDir(), "chat_attachments/open-sess-1").exists());
+        assertTrue("Protected open session must still accept appended messages",
+                cappedStore.appendMessages("open-sess-1",
+                        Collections.singletonList(new ChatMessage("User", "still alive", true))));
+        assertFalse(cappedStore.sessionExists("open-sess-2"));
+        assertFalse("Evicted session attachments must be deleted",
+                new File(mContext.getFilesDir(), "chat_attachments/open-sess-2").exists());
+        assertTrue(cappedStore.sessionExists("open-sess-3"));
+        assertTrue(cappedStore.sessionExists("open-sess-4"));
+    }
+
+    @Test
+    public void appendMessagesRollsBackMessageAndAttachmentMetadataOnWriteFailure() throws Exception {
+        long now = System.currentTimeMillis();
+        String sessionId = "append-att-fail";
+        ChatSessionRecord rec = new ChatSessionRecord(
+                sessionId, "Append rollback", null, null, Collections.emptyList(),
+                null, null, null, ChatSessionRecord.Status.IDLE, now, now);
+        assertTrue(mStore.saveSessionWithInitialState(
+                rec, Collections.singletonList(new ChatMessage("User", "Initial", true)), null, null));
+
+        // Place a regular file at chat_attachments/<sessionId> so writing the appended attachment fails
+        File attRoot = new File(mContext.getFilesDir(), "chat_attachments");
+        assertTrue(attRoot.isDirectory() || attRoot.mkdirs());
+        File blocker = new File(attRoot, sessionId);
+        assertTrue(blocker.createNewFile());
+
+        String b64 = Base64.encodeToString("secret".getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+        ChatAttachment att = new ChatAttachment("fail.txt", "text/plain", b64, ChatAttachment.AttachmentType.FILE);
+        ChatMessage failedMsg = new ChatMessage("User", "With attachment", true, Collections.singletonList(att));
+
+        assertFalse("appendMessages must fail when attachment file cannot be written",
+                mStore.appendMessages(sessionId, Collections.singletonList(failedMsg)));
+
+        ChatSessionRecord.LoadedSession loaded = mStore.loadSession(sessionId);
+        assertNotNull(loaded);
+        assertEquals("Failed append must not commit message row", 1, loaded.getMessages().size());
+        assertEquals("Initial", loaded.getMessages().get(0).getText());
+        assertTrue("Failed append must not commit orphan attachment metadata",
+                mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatAttachmentRow.class)
+                        .queryForEq("session_id", sessionId).isEmpty());
+        assertTrue(blocker.delete());
+    }
+
+    @Test
+    public void attachmentWriteFailureRollsBackTransactionAndSessionRetriesInitialSave() throws Exception {
+        String sessionId = "att-fail-session";
+        // Block attachment directory creation by placing a regular file at chat_attachments/<sessionId>
+        File attRoot = new File(mContext.getFilesDir(), "chat_attachments");
+        assertTrue(attRoot.isDirectory() || attRoot.mkdirs());
+        File blocker = new File(attRoot, sessionId);
+        if (blocker.isDirectory()) {
+            File[] children = blocker.listFiles();
+            if (children != null) {
+                for (File child : children) assertTrue(child.delete());
+            }
+            assertTrue(blocker.delete());
+        }
+        assertTrue(blocker.createNewFile());
+
+        String b64 = Base64.encodeToString("payload".getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+        ChatAttachment att = new ChatAttachment("doc.txt", "text/plain", b64, ChatAttachment.AttachmentType.FILE);
+        ChatMessage userWithAtt = new ChatMessage("User", "Check attachment", true, Collections.singletonList(att));
+        long now = System.currentTimeMillis();
+        ChatSessionRecord rec = new ChatSessionRecord(
+                sessionId, "Attachment fail", null, null, Collections.emptyList(),
+                null, null, null, ChatSessionRecord.Status.IDLE, now, now);
+
+        assertFalse("Initial save must fail when attachment file cannot be written",
+                mStore.saveSessionWithInitialState(rec, Collections.singletonList(userWithAtt), null, null));
+        assertFalse("Rolled-back session must not exist in SQLite", mStore.sessionExists(sessionId));
+
+        // Clean up blocker and verify ChatSession retries initial persist after failure
+        assertTrue(blocker.delete());
+
+        StubProvider provider = new StubProvider();
+        provider.enqueue("{\"tool\":\"task_complete\",\"args\":{\"summary\":\"Saved on retry\"}}");
+        AiRouter router = new AiRouter();
+        router.registerProvider(provider);
+        router.saveActiveSelection(mContext, provider.getName(), "stub-v1");
+        mDbHelper.saveApiKey(provider.getName(), "test-key");
+
+        ChatSession session = new ChatSession(null, router, mStore);
+        File sessionBlocker = new File(attRoot, session.getId());
+        assertTrue(sessionBlocker.createNewFile());
+
+        // First message fails initial save because attachment write fails; mPersisted must stay false
+        session.sendMessage(mContext, "First try", Collections.singletonList(att));
+        waitUntilIdle(session);
+        assertFalse("Session must remain unpersisted after failed initial save", session.isPersisted());
+        assertFalse(mStore.sessionExists(session.getId()));
+
+        // Once the disk issue clears, the next message persists the full session cleanly
+        assertTrue(sessionBlocker.delete());
+        provider.enqueue("{\"tool\":\"task_complete\",\"args\":{\"summary\":\"Now persisted\"}}");
+        session.sendMessage(mContext, "Second try");
+        waitUntilIdle(session);
+        assertTrue(session.isPersisted());
+        ChatSessionRecord.LoadedSession loaded = mStore.loadSession(session.getId());
+        assertNotNull(loaded);
+        List<String> texts = new ArrayList<>();
+        for (ChatMessage m : loaded.getMessages()) texts.add(m.getText());
+        assertTrue("Retried initial save must include earlier user message", texts.contains("First try"));
+        assertTrue("Retried initial save must include earlier reply", texts.contains("Saved on retry"));
+        assertTrue("Retried initial save must include triggering user message", texts.contains("Second try"));
+        assertEquals("Now persisted", texts.get(texts.size() - 1));
+    }
+
+    @Test
+    public void deletedSessionIsInvalidatedAndIgnoresSubsequentSends() {
+        StubProvider provider = new StubProvider();
+        provider.enqueue("{\"tool\":\"task_complete\",\"args\":{\"summary\":\"Hello\"}}");
+        AiRouter router = new AiRouter();
+        router.registerProvider(provider);
+        router.saveActiveSelection(mContext, provider.getName(), "stub-v1");
+        mDbHelper.saveApiKey(provider.getName(), "test-key");
+
+        ChatSession session = ChatSessionManager.getInstance().createSession(mContext, null);
+        String id = session.getId();
+        ChatSessionManager.getInstance().deleteSavedSession(mContext, id);
+
+        assertTrue(session.isDeleted());
+        assertFalse(session.isPersisted());
+        int countBefore = session.getMessages().size();
+        session.sendMessage(mContext, "Should be ignored");
+        session.resumeInterrupted(mContext);
+        session.retry(mContext);
+        assertEquals(countBefore, session.getMessages().size());
+        assertFalse(session.isLoading());
+        assertFalse(ChatHistoryStore.getInstance(mContext).sessionExists(id));
+    }
+
+    @Test
+    public void concurrentInterjectedUserMessageAndWorkerAppendPreserveExactDbOrder() throws Exception {
+        java.util.concurrent.CountDownLatch workerInsideAppend = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch releaseWorker = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicBoolean interceptNext = new java.util.concurrent.atomic.AtomicBoolean(true);
+
+        ChatHistoryStore slowStore = new ChatHistoryStore(mContext, mDbHelper, ChatHistoryStore.MAX_SESSIONS) {
+            @Override
+            public boolean appendMessages(String sessionId, List<ChatMessage> messages) {
+                if (messages != null && !messages.isEmpty() && !messages.get(0).isUser()
+                        && interceptNext.compareAndSet(true, false)) {
+                    workerInsideAppend.countDown();
+                    try {
+                        assertTrue("Test release latch timed out",
+                                releaseWorker.await(3, java.util.concurrent.TimeUnit.SECONDS));
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                return super.appendMessages(sessionId, messages);
+            }
+        };
+
+        StubProvider provider = new StubProvider();
+        provider.enqueue("{\"tool\":\"task_complete\",\"args\":{\"summary\":\"First assistant reply\"}}");
+        provider.enqueue("{\"tool\":\"task_complete\",\"args\":{\"summary\":\"Second assistant reply\"}}");
+        AiRouter router = new AiRouter();
+        router.registerProvider(provider);
+        router.saveActiveSelection(mContext, provider.getName(), "stub-v1");
+        mDbHelper.saveApiKey(provider.getName(), "test-key");
+
+        ChatSession session = new ChatSession(null, router, slowStore);
+        session.sendMessage(mContext, "Initial prompt");
+        assertTrue("Worker should enter appendMessages for assistant reply",
+                workerInsideAppend.await(5, java.util.concurrent.TimeUnit.SECONDS));
+
+        // Concurrently interject a user message while worker holds mPersistLock inside appendMessages
+        Thread interjectThread = new Thread(() -> session.sendMessage(mContext, "Interjected prompt"));
+        interjectThread.start();
+        Thread.sleep(50);
+
+        // Because mPersistLock serializes both in-memory insertion and SQLite append,
+        // the interjected prompt cannot overtake the assistant reply in memory or in SQLite.
+        releaseWorker.countDown();
+        interjectThread.join(5000);
+        waitUntilIdle(session);
+
+        List<ChatMessage> liveMessages = session.getMessages();
+        ChatSessionRecord.LoadedSession loaded = slowStore.loadSession(session.getId());
+        assertNotNull(loaded);
+        List<ChatMessage> dbMessages = loaded.getMessages();
+
+        assertEquals("Restored DB message count must match live session", liveMessages.size(), dbMessages.size());
+        int firstReplyIdx = -1;
+        int interjectedIdx = -1;
+        for (int i = 0; i < liveMessages.size(); i++) {
+            String text = liveMessages.get(i).getText();
+            assertEquals("DB seq order must match live order at index " + i, text, dbMessages.get(i).getText());
+            if ("First assistant reply".equals(text)) firstReplyIdx = i;
+            if ("Interjected prompt".equals(text)) interjectedIdx = i;
+        }
+        assertTrue("First assistant reply must be persisted", firstReplyIdx >= 0);
+        assertTrue("Interjected prompt must come after first assistant reply in both memory and DB",
+                interjectedIdx > firstReplyIdx);
+    }
+
+    @Test
+    public void recoverInterruptedTurnHealsOrphanedCallBeforeInterjectedUserMessage() throws Exception {
+        long now = System.currentTimeMillis();
+        String sessionId = "crashed-after-interject";
+        ChatSessionRecord rec = new ChatSessionRecord(
+                sessionId, "Interject crash", null, null, Collections.emptyList(),
+                "execute_command", "Gemini", "gemini-2.5-pro", ChatSessionRecord.Status.RUNNING, now, now);
+
+        JSONObject args = new JSONObject().put("command", "sleep 5");
+        ChatMessage user1 = new ChatMessage("User", "Run sleep", true);
+        ChatMessage orphanedCall = new ChatMessage("Assistant",
+                new JSONObject().put("tool", "execute_command").put("args", args).toString(),
+                false, ChatMessage.MessageType.TOOL_CALL, "execute_command", args)
+                .withToolLink("call_mid_1", "turn_mid", null, null);
+        ChatMessage interjected = new ChatMessage("User", "Actually cancel that", true);
+
+        assertTrue(mStore.saveSessionWithInitialState(rec, Arrays.asList(user1, orphanedCall, interjected), null, null));
+
+        ChatSession restored = ChatSession.restore(mContext, mStore.loadSession(sessionId), mStore, AiRouter.getInstance());
+        assertNotNull(restored);
+        assertTrue(restored.wasInterrupted());
+        List<ChatMessage> msgs = restored.getMessages();
+        assertEquals(4, msgs.size());
+        assertEquals("call_mid_1", msgs.get(3).getCallId());
+        assertEquals(ChatSession.INTERRUPTED_TOOL_RESULT_TEXT, msgs.get(3).getText());
     }
 
     private static void waitUntilIdle(ChatSession session) throws InterruptedException {

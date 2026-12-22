@@ -115,7 +115,7 @@ public class OnboardingActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         try {
-            mDbHelper = new DatabaseHelper(this);
+            mDbHelper = DatabaseHelper.getInstance(this);
 
             Intent launchIntent = getIntent();
             boolean isShareOrView = IntentUtils.isShareOrViewIntent(launchIntent);

@@ -139,7 +139,7 @@ public class TerminalSessionManager {
      */
     public synchronized TerminalSession createSession(final Context context, String initialCwd, String logLabel) {
         if (context == null) return null;
-        DatabaseHelper dbHelper = new DatabaseHelper(context.getApplicationContext());
+        DatabaseHelper dbHelper = DatabaseHelper.getInstance(context);
         if (!dbHelper.isEnvInitialized()) {
             throw new IllegalStateException("Cannot create TerminalSession before environment initialization!");
         }

@@ -150,7 +150,7 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
             mSessionId = getArguments().getString(ARG_SESSION_ID);
         }
         if (mChatSession == null && mSessionId != null) {
-            mChatSession = ChatSessionManager.getInstance().getSession(mSessionId);
+            mChatSession = ChatSessionManager.getInstance().restoreSession(getContext(), mSessionId);
         }
         if (mChatSession == null) {
             mChatSession = ChatSessionManager.getInstance().createSession();
