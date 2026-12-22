@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.13]
+### Added
+- **Unit Tests in CI & Installer Verification**: Added JVM/Robolectric unit test gating to feature branches and PRs (`ci.yml`, `branch-debug-apk.yml`), along with `EnvironmentInstaller` unit and end-to-end instrumentation tests and an Android Studio `unitTest` run configuration.
+
+### Changed
+- **Editor & Terminal Restyle**: Introduced the custom `vibestudio.json` TextMate theme and restyled the code editor, diff/conflict editors, terminal color scheme, and extra-keys bar to match the VibeStudio dark palette.
+
+### Fixed
+- **Fail-Fast Play Asset Delivery Errors**: Updated `EnvironmentInstaller` to immediately surface Play Asset Delivery failures, cancellations, and Wi-Fi/confirmation states instead of waiting 15 minutes or falling back to a stale rootfs tag.
+- **GitManager & Workspace Simplification**: Simplified `GitManager`, `GitStatusView`, and `FilesFragment` synchronization and state handling.
+- **Empty Reply with Native Tool Calls**: Fixed `ChatSession` rejecting valid model responses that contain native tool calls with empty text content.
+
 ## [0.4.12]
 ### Fixed
 - **Clean Interactive Shell Prompt**: Restricted `PROMPT_COMMAND` exit-code tracking hook to managed and MCP terminal sessions so interactive user terminals open with a clean shell prompt.
