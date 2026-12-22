@@ -399,9 +399,9 @@ public class ChatSession {
         }
 
         String reasoningContent = response.getReasoningContent();
-        String rawReply = response.getContent();
+        String rawReply = response.getContent() != null ? response.getContent() : "";
 
-        if (rawReply == null || rawReply.trim().isEmpty()) {
+        if (rawReply.trim().isEmpty() && response.getToolCalls().isEmpty()) {
             LogViewerService.getInstance().w(TAG, "Received empty response content from " + activeProviderName);
             postErrorResponse("Error: Received empty response from " + activeProviderName + ". Please tap Retry below.");
             return StepResult.FINISHED;

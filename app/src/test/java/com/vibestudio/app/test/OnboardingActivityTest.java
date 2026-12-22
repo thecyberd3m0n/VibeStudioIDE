@@ -21,7 +21,7 @@ import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 28, manifest = "app/src/main/AndroidManifest.xml", shadows = {ShadowDatabaseHelper.class})
+@Config(sdk = 28, shadows = {ShadowDatabaseHelper.class})
 public class OnboardingActivityTest {
 
     @Test

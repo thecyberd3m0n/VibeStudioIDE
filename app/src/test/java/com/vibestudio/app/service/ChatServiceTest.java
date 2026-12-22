@@ -15,7 +15,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(manifest = Config.NONE, shadows = {ShadowDatabaseHelper.class})
+@Config(shadows = {ShadowDatabaseHelper.class})
 public class ChatServiceTest {
 
     private Context mContext;

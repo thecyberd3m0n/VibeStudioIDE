@@ -162,7 +162,7 @@ public class NativeToolsScenarioTest {
         String system = mProvider.systemInstruction(0);
         assertTrue(system.startsWith("BASE-INSTRUCTION"));
         assertFalse(system.contains("meta_tool"));
-        assertFalse(system.contains("is_loaded"));
+        assertFalse(system.contains("inputSchema"));
     }
 
     @Test

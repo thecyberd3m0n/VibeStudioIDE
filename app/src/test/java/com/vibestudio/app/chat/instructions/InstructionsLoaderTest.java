@@ -9,7 +9,6 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
-import org.robolectric.annotation.Config;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -17,7 +16,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(manifest = Config.NONE)
 public class InstructionsLoaderTest {
     private File mWorkspace;
 

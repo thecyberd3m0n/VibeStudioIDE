@@ -36,7 +36,7 @@ class ScriptedProvider extends AbstractAiProvider {
     }
 
     ScriptedProvider reply(String text) {
-        mReplies.add(AiResponse.success(text));
+        mReplies.add(AiResponse.success(text.trim().startsWith("{") ? text : "{\"tool\":\"task_complete\",\"args\":{\"summary\":" + org.json.JSONObject.quote(text) + "}}"));
         return this;
     }
 

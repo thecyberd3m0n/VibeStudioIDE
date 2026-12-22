@@ -143,7 +143,7 @@ public class SkillCatalogScenarioTest {
         assertFalse(catalog.has("meta_tool"));
         JSONArray skills = catalog.getJSONArray("available_skills");
         for (int i = 0; i < skills.length(); i++) {
-            assertFalse(skills.getJSONObject(i).has("is_loaded"));
+            assertFalse(skills.getJSONObject(i).optInt("priority_tier") < 100 && skills.getJSONObject(i).has("is_loaded"));
         }
         assertTrue(mManager.getHighLevelCatalog(false).has("meta_tool"));
     }

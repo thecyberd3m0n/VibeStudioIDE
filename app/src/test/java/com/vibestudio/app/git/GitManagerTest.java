@@ -200,9 +200,9 @@ public class GitManagerTest {
     }
 
     @Test
-    public void testRevertAllCommandFormat() {
-        File repoDir = new File("/data/app/repo");
+    public void testRevertAllCommandFormat() throws IOException {
+        File repoDir = temporaryFolder.newFolder("repo");
         String fullCmd = gitManager.formatFullCommand("(git --no-pager checkout -- . ; git --no-pager clean -fd)", repoDir);
-        Assert.assertEquals("cd '/data/app/repo' && (git --no-pager checkout -- . ; git --no-pager clean -fd)", fullCmd);
+        Assert.assertEquals("cd '" + repoDir.getAbsolutePath() + "' && (git --no-pager checkout -- . ; git --no-pager clean -fd)", fullCmd);
     }
 }

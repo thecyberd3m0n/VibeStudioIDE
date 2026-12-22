@@ -24,7 +24,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 28, manifest = "app/src/main/AndroidManifest.xml")
+@Config(sdk = 28)
 public class BrowserFragmentTest {
 
     private FragmentActivity mActivity;

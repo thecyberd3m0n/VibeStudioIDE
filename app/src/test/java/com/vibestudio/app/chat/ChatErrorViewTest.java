@@ -22,7 +22,7 @@ import org.robolectric.annotation.Config;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 28, manifest = "app/src/main/AndroidManifest.xml")
+@Config(sdk = 28)
 public class ChatErrorViewTest {
 
     private Context mContext;

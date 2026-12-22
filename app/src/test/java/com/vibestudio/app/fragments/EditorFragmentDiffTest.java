@@ -27,7 +27,7 @@ import org.mockito.Mockito;
 import io.github.rosemoe.sora.widget.CodeEditor;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 28, manifest = "app/src/main/AndroidManifest.xml")
+@Config(sdk = 28)
 public class EditorFragmentDiffTest {
 
     @Rule

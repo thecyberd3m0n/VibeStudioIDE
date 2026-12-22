@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowLooper;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 28, manifest = "app/src/main/AndroidManifest.xml", shadows = {ShadowDatabaseHelper.class})
+@Config(sdk = 28, shadows = {ShadowDatabaseHelper.class})
 public class GitSettingsFragmentTest {
 
     private FragmentActivity mActivity;
