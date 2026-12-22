@@ -67,7 +67,7 @@ public class DiffEditorInstrumentationTest {
 
                 // Open Diff Editor tab using newDiffInstance
                 DiffEditorFragment diffFragment = DiffEditorFragment.newInstance(file1.getAbsolutePath(), file2.getAbsolutePath());
-                TabManager.getInstance().openTab(TabType.EDITOR, "Diff: worktree_file.txt", "📝", diffFragment);
+                TabManager.getInstance().openTab(TabType.EDITOR, "Diff: worktree_file.txt", diffFragment);
             });
 
             InstrumentationRegistry.getInstrumentation().waitForIdleSync();
