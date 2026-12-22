@@ -7,6 +7,7 @@ import android.system.Os;
 import com.google.android.play.core.assetpacks.AssetPackLocation;
 import com.google.android.play.core.assetpacks.AssetPackManager;
 import com.google.android.play.core.assetpacks.AssetPackManagerFactory;
+import com.google.android.play.core.assetpacks.AssetPackState;
 import com.google.android.play.core.assetpacks.AssetPackStateUpdateListener;
 import com.google.android.play.core.assetpacks.model.AssetPackStatus;
 import com.vibestudio.app.db.DatabaseHelper;
@@ -23,8 +24,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.MessageDigest;
@@ -38,7 +37,6 @@ public class EnvironmentInstaller {
     public interface Listener { void onLog(String line); void onStatus(String message, String colorHex); }
 
     private static final String ROOTFS_ASSET_PACK = "debian_rootfs";
-    private static final String ROOTFS_FALLBACK_RELEASE_TAG = "rootfs-v1";
 
     private final Context ctx;
     private final DatabaseHelper mDbHelper;
@@ -68,123 +66,87 @@ public class EnvironmentInstaller {
         };
     }
 
+    AssetPackManager getAssetPackManager() {
+        return AssetPackManagerFactory.getInstance(ctx);
+    }
+
     private InputStream openRootfsStream(String filename) throws Exception {
-        // 1. Try local APK assets (debug/standalone builds)
+        // 1. Try local APK assets (dev/standalone builds)
         try {
             return getAssets().open(filename);
         } catch (IOException ignored) {}
 
-        // 2. Try Play Asset Delivery (on-demand / fast-follow pack)
-        try {
-            AssetPackManager mgr = AssetPackManagerFactory.getInstance(ctx);
-            AssetPackLocation loc = mgr.getPackLocation(ROOTFS_ASSET_PACK);
+        // 2. Play Asset Delivery (gplay on-demand pack): fail immediately on errors instead of waiting 15 minutes
+        AssetPackManager mgr = getAssetPackManager();
+        AssetPackLocation loc = mgr.getPackLocation(ROOTFS_ASSET_PACK);
 
-            if (loc == null || loc.assetsPath() == null) {
-                appendLog("[debian] requesting Play Asset Delivery ('" + ROOTFS_ASSET_PACK + "')...");
-                CountDownLatch latch = new CountDownLatch(1);
-                final String[] errRef = new String[1];
+        if (loc == null || loc.assetsPath() == null) {
+            appendLog("[debian] requesting Play Asset Delivery ('" + ROOTFS_ASSET_PACK + "')...");
+            CountDownLatch latch = new CountDownLatch(1);
+            final String[] errRef = new String[1];
 
-                AssetPackStateUpdateListener packListener = state -> {
-                    if (ROOTFS_ASSET_PACK.equals(state.name())) {
-                        int status = state.status();
-                        if (status == AssetPackStatus.DOWNLOADING) {
-                            long total = state.totalBytesToDownload();
-                            long downloaded = state.bytesDownloaded();
-                            int pct = total > 0 ? (int) ((downloaded * 100) / total) : 0;
-                            appendLog("[debian] downloading Debian Linux Subsystem (" + pct + "%)...");
-                        } else if (status == AssetPackStatus.COMPLETED) {
+            AssetPackStateUpdateListener packListener = state -> {
+                if (!ROOTFS_ASSET_PACK.equals(state.name())) return;
+                int status = state.status();
+                if (status == AssetPackStatus.DOWNLOADING) {
+                    long total = state.totalBytesToDownload();
+                    int pct = total > 0 ? (int) ((state.bytesDownloaded() * 100) / total) : 0;
+                    appendLog("[debian] downloading Debian Linux Subsystem (" + pct + "%)...");
+                } else if (status == AssetPackStatus.COMPLETED) {
+                    latch.countDown();
+                } else if (status == AssetPackStatus.FAILED) {
+                    errRef[0] = "Asset pack download failed (error code " + state.errorCode() + ")";
+                    latch.countDown();
+                } else if (status == AssetPackStatus.CANCELED) {
+                    errRef[0] = "Asset pack download was canceled";
+                    latch.countDown();
+                } else if (status == AssetPackStatus.WAITING_FOR_WIFI
+                        || status == AssetPackStatus.REQUIRES_USER_CONFIRMATION) {
+                    errRef[0] = "Asset pack download requires Wi-Fi or confirmation";
+                    latch.countDown();
+                } else if (status == AssetPackStatus.UNKNOWN) {
+                    errRef[0] = "Asset pack unavailable (unknown status)";
+                    latch.countDown();
+                }
+            };
+
+            mgr.registerListener(packListener);
+            try {
+                mgr.fetch(Collections.singletonList(ROOTFS_ASSET_PACK))
+                        .addOnSuccessListener(Runnable::run, states -> {
+                            AssetPackState state = states != null ? states.packStates().get(ROOTFS_ASSET_PACK) : null;
+                            if (state != null) packListener.onStateUpdate(state);
+                        })
+                        .addOnFailureListener(Runnable::run, e -> {
+                            errRef[0] = "Asset pack download failed: " + e.getMessage();
                             latch.countDown();
-                        } else if (status == AssetPackStatus.FAILED) {
-                            errRef[0] = "Asset pack download failed with error code: " + state.errorCode();
+                        })
+                        .addOnCanceledListener(Runnable::run, () -> {
+                            errRef[0] = "Asset pack download was canceled";
                             latch.countDown();
-                        }
-                    }
-                };
-
-                mgr.registerListener(packListener);
-                try {
-                    mgr.fetch(Collections.singletonList(ROOTFS_ASSET_PACK));
-                    boolean finished = latch.await(15, TimeUnit.MINUTES);
-                    if (!finished) {
-                        throw new IOException("Timeout waiting for Debian rootfs asset pack download");
-                    }
-                } finally {
-                    mgr.unregisterListener(packListener);
+                        });
+                if (!latch.await(15, TimeUnit.MINUTES)) {
+                    throw new IOException("Timeout waiting for Debian rootfs asset pack download");
                 }
-
-                if (errRef[0] != null) {
-                    throw new IOException(errRef[0]);
-                }
-
-                loc = mgr.getPackLocation(ROOTFS_ASSET_PACK);
+            } finally {
+                mgr.unregisterListener(packListener);
             }
 
-            if (loc != null && loc.assetsPath() != null) {
-                File packFile = new File(loc.assetsPath(), filename);
-                if (packFile.exists()) {
-                    return new FileInputStream(packFile);
-                }
+            if (errRef[0] != null) {
+                throw new IOException(errRef[0]);
             }
-        } catch (Throwable t) {
-            appendLog("[debian] asset pack note: " + t.getMessage());
+
+            loc = mgr.getPackLocation(ROOTFS_ASSET_PACK);
         }
 
-        // 3. Fallback: Download from GitHub Releases (for debug / standalone builds without Play Store)
-        File cacheDir = new File(getFilesDir(), "rootfs-cache");
-        cacheDir.mkdirs();
-        File cachedFile = new File(cacheDir, filename);
-
-        if (!cachedFile.exists() || cachedFile.length() == 0) {
-            String url = "https://github.com/thecyberd3m0n/VibeStudioIDE/releases/download/" + ROOTFS_FALLBACK_RELEASE_TAG + "/" + filename;
-            appendLog("[debian] downloading " + filename + " from GitHub Releases...");
-            downloadFileHttp(url, cachedFile);
-        }
-
-        if (cachedFile.exists()) {
-            return new FileInputStream(cachedFile);
-        }
-
-        return getAssets().open(filename);
-    }
-
-    private void downloadFileHttp(String urlStr, File destFile) throws Exception {
-        URL url = new URL(urlStr);
-        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-        conn.setConnectTimeout(15000);
-        conn.setReadTimeout(30000);
-        conn.setInstanceFollowRedirects(true);
-
-        int responseCode = conn.getResponseCode();
-        if (responseCode == HttpURLConnection.HTTP_MOVED_PERM
-                || responseCode == HttpURLConnection.HTTP_MOVED_TEMP) {
-            String location = conn.getHeaderField("Location");
-            if (location != null) {
-                conn.disconnect();
-                url = new URL(location);
-                conn = (HttpURLConnection) url.openConnection();
+        if (loc != null && loc.assetsPath() != null) {
+            File packFile = new File(loc.assetsPath(), filename);
+            if (packFile.exists()) {
+                return new FileInputStream(packFile);
             }
         }
 
-        long totalSize = conn.getContentLengthLong();
-        try (InputStream in = new BufferedInputStream(conn.getInputStream());
-             FileOutputStream out = new FileOutputStream(destFile)) {
-            byte[] buf = new byte[1 << 16];
-            long downloaded = 0;
-            int lastPct = -1;
-            for (int n; (n = in.read(buf)) > 0; ) {
-                out.write(buf, 0, n);
-                downloaded += n;
-                if (totalSize > 0) {
-                    int pct = (int) ((downloaded * 100) / totalSize);
-                    if (pct >= lastPct + 10 || pct == 100) {
-                        lastPct = pct;
-                        appendLog("[debian] downloading rootfs (" + pct + "%)...");
-                    }
-                }
-            }
-        } finally {
-            conn.disconnect();
-        }
+        throw new IOException("Debian rootfs asset '" + filename + "' not found in Play Asset Delivery pack");
     }
 
     private static byte[] readStreamBytes(InputStream in) throws Exception {
