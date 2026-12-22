@@ -39,6 +39,7 @@ import com.vibestudio.app.chat.router.AiRouter;
 import com.vibestudio.app.db.DatabaseHelper;
 import com.vibestudio.app.service.LogViewerService;
 import com.vibestudio.app.ui.VibeButton;
+import com.vibestudio.app.ux.StatusBadgeView;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -57,9 +58,7 @@ public class ModelsFragment extends Fragment {
     private View mActiveCard;
     private TextView mTxtActiveModelName;
     private TextView mTxtActiveProviderName;
-    private View mActiveStatusPill;
-    private View mActiveStatusDot;
-    private TextView mActiveStatusText;
+    private StatusBadgeView mActiveStatusBadge;
 
     // Track collapse state per provider
     private final Map<String, Boolean> mExpandedState = new HashMap<>();
@@ -98,9 +97,7 @@ public class ModelsFragment extends Fragment {
         mActiveCard = root.findViewById(R.id.models_active_card);
         mTxtActiveModelName = root.findViewById(R.id.txt_active_model_name);
         mTxtActiveProviderName = root.findViewById(R.id.txt_active_provider_name);
-        mActiveStatusPill = root.findViewById(R.id.models_active_status_pill);
-        mActiveStatusDot = root.findViewById(R.id.models_active_status_dot);
-        mActiveStatusText = root.findViewById(R.id.models_active_status_text);
+        mActiveStatusBadge = root.findViewById(R.id.models_active_status_badge);
         mCardsContainer = root.findViewById(R.id.models_cards_container);
 
         renderProviderCards(context);
@@ -135,22 +132,12 @@ public class ModelsFragment extends Fragment {
                 mTxtActiveModelName.setText(!TextUtils.isEmpty(activeModel) ? activeModel : activeProviderName);
                 mTxtActiveProviderName.setText(getString(R.string.models_active_via, activeProviderName));
                 if (mActiveCard != null) mActiveCard.setBackgroundResource(R.drawable.bg_vibe_card_active);
-                if (mActiveStatusPill != null) mActiveStatusPill.setBackgroundResource(R.drawable.bg_status_pill_progress);
-                if (mActiveStatusDot != null) mActiveStatusDot.setBackgroundResource(R.drawable.dot_teal);
-                if (mActiveStatusText != null) {
-                    mActiveStatusText.setText(R.string.models_status_ready);
-                    mActiveStatusText.setTextColor(context.getColor(R.color.vibe_accent_teal));
-                }
+                if (mActiveStatusBadge != null) mActiveStatusBadge.setStatus(StatusBadgeView.Tone.ACCENT, R.string.models_status_ready);
             } else {
                 mTxtActiveModelName.setText(R.string.models_active_none);
                 mTxtActiveProviderName.setText(R.string.models_active_none_subtitle);
                 if (mActiveCard != null) mActiveCard.setBackgroundResource(R.drawable.bg_vibe_card);
-                if (mActiveStatusPill != null) mActiveStatusPill.setBackgroundResource(R.drawable.bg_status_pill_error);
-                if (mActiveStatusDot != null) mActiveStatusDot.setBackgroundResource(R.drawable.dot_error);
-                if (mActiveStatusText != null) {
-                    mActiveStatusText.setText(R.string.models_status_setup);
-                    mActiveStatusText.setTextColor(context.getColor(R.color.vibe_error_red));
-                }
+                if (mActiveStatusBadge != null) mActiveStatusBadge.setStatus(StatusBadgeView.Tone.ERROR, R.string.models_status_setup);
             }
         }
 
@@ -178,9 +165,7 @@ public class ModelsFragment extends Fragment {
             View iconTile = cardView.findViewById(R.id.provider_icon_tile);
             ImageView iconView = cardView.findViewById(R.id.provider_icon);
             TextView providerTitle = cardView.findViewById(R.id.provider_title);
-            View statusPill = cardView.findViewById(R.id.provider_status_pill);
-            View statusDot = cardView.findViewById(R.id.provider_status_dot);
-            TextView statusText = cardView.findViewById(R.id.provider_status_text);
+            StatusBadgeView statusBadge = cardView.findViewById(R.id.provider_status_badge);
             TextView modelCountText = cardView.findViewById(R.id.provider_model_count);
             Button btnAuth = cardView.findViewById(R.id.btn_provider_auth);
             final ImageView chevron = cardView.findViewById(R.id.provider_chevron);
@@ -208,24 +193,15 @@ public class ModelsFragment extends Fragment {
             // Status pill & auth button
             if (hasApiKey) {
                 if (isProviderActive) {
-                    statusPill.setBackgroundResource(R.drawable.bg_status_pill_progress);
-                    statusDot.setBackgroundResource(R.drawable.dot_teal);
-                    statusText.setText(R.string.models_status_active);
-                    statusText.setTextColor(context.getColor(R.color.vibe_accent_teal));
+                    statusBadge.setStatus(StatusBadgeView.Tone.ACCENT, R.string.models_status_active);
                 } else {
-                    statusPill.setBackgroundResource(R.drawable.bg_status_pill_neutral);
-                    statusDot.setBackgroundResource(R.drawable.dot_teal);
-                    statusText.setText(R.string.models_status_connected);
-                    statusText.setTextColor(context.getColor(R.color.vibe_text_muted));
+                    statusBadge.setStatus(StatusBadgeView.Tone.NEUTRAL, R.string.models_status_connected);
                 }
                 btnAuth.setText(R.string.models_btn_manage_key);
                 btnAuth.setBackgroundResource(R.drawable.bg_vibe_button_pill_muted);
                 btnAuth.setTextColor(context.getColor(R.color.vibe_text_muted));
             } else {
-                statusPill.setBackgroundResource(R.drawable.bg_status_pill_error);
-                statusDot.setBackgroundResource(R.drawable.dot_error);
-                statusText.setText(R.string.models_status_key_required);
-                statusText.setTextColor(context.getColor(R.color.vibe_error_red));
+                statusBadge.setStatus(StatusBadgeView.Tone.ERROR, R.string.models_status_key_required);
 
                 btnAuth.setText(isCopilot ? R.string.models_btn_connect : R.string.models_btn_add_key);
                 btnAuth.setBackgroundResource(R.drawable.bg_vibe_button_pill_teal);

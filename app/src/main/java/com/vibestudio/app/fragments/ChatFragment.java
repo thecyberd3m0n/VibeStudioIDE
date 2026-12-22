@@ -76,6 +76,7 @@ import com.vibestudio.app.chat.router.AiRouter;
 import com.vibestudio.app.chat.safety.WorkspaceChangesetTracker;
 import com.vibestudio.app.chat.session.ChatSessionManager;
 import com.vibestudio.app.mcp.ToolMessageFactory;
+import com.vibestudio.app.ux.StatusBadgeView;
 import com.vibestudio.app.view.BaseToolMessageView;
 import com.vibestudio.app.view.CustomStatusToolMessage;
 import com.vibestudio.app.view.ToolActivityGroupView;
@@ -118,9 +119,7 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
 
     private ImageView mScopeIcon;
     private TextView mHeaderSubtitle;
-    private View mSessionBadgeContainer;
-    private View mSessionBadgeDot;
-    private TextView mSessionBadge;
+    private StatusBadgeView mSessionBadge;
     private ScrollView mChatScroll;
     private LinearLayout mChatContainer;
     private EditText mMsgInput;
@@ -194,11 +193,9 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
 
         mScopeIcon = root.findViewById(R.id.chat_scope_icon);
         mHeaderSubtitle = root.findViewById(R.id.chat_header_subtitle);
-        mSessionBadgeContainer = root.findViewById(R.id.chat_session_badge_container);
-        mSessionBadgeDot = root.findViewById(R.id.chat_session_badge_dot);
         mSessionBadge = root.findViewById(R.id.chat_session_badge);
-        if (mSessionBadgeContainer != null) {
-            mSessionBadgeContainer.setOnClickListener(v -> {
+        if (mSessionBadge != null) {
+            mSessionBadge.setOnClickListener(v -> {
                 for (com.vibestudio.app.tab.TabItem tab : TabManager.getInstance().getTabs()) {
                     if (tab.getType() == TabType.SETTINGS && tab.getFragment() instanceof SettingsFragment) {
                         SettingsFragment sf = (SettingsFragment) tab.getFragment();
@@ -394,26 +391,12 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
         }
         boolean connected = activeKey != null && !activeKey.trim().isEmpty();
         if (!connected) {
-            if (mSessionBadgeContainer != null) {
-                mSessionBadgeContainer.setBackgroundResource(R.drawable.bg_status_pill_error);
-            }
-            if (mSessionBadgeDot != null) {
-                mSessionBadgeDot.setBackgroundResource(R.drawable.dot_error);
-            }
-            mSessionBadge.setText(R.string.chat_disconnected_badge);
-            mSessionBadge.setTextColor(mSessionBadge.getContext().getColor(R.color.vibe_error_red));
+            mSessionBadge.setStatus(StatusBadgeView.Tone.ERROR, R.string.chat_disconnected_badge);
             return;
         }
-        if (mSessionBadgeContainer != null) {
-            mSessionBadgeContainer.setBackgroundResource(R.drawable.bg_status_pill_neutral);
-        }
-        if (mSessionBadgeDot != null) {
-            mSessionBadgeDot.setBackgroundResource(R.drawable.dot_teal);
-        }
-        mSessionBadge.setTextColor(mSessionBadge.getContext().getColor(R.color.vibe_text_primary));
         String modelName = router.getActiveModelName(router.getActiveProviderName());
         if (modelName == null || modelName.trim().isEmpty()) {
-            mSessionBadge.setText(R.string.chat_default_badge);
+            mSessionBadge.setStatus(StatusBadgeView.Tone.NEUTRAL_PRIMARY, R.string.chat_default_badge);
             return;
         }
         String shortName = modelName.trim();
@@ -435,7 +418,7 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
             if (dash < 0 || dash == shortName.length() - 1) break;
             shortName = shortName.substring(dash + 1);
         }
-        mSessionBadge.setText(shortName.toUpperCase(Locale.US));
+        mSessionBadge.setStatus(StatusBadgeView.Tone.NEUTRAL_PRIMARY, shortName.toUpperCase(Locale.US));
     }
 
     

@@ -8,6 +8,7 @@ import com.vibestudio.app.git.GitManager;
 import com.vibestudio.app.ui.VibeButton;
 import com.vibestudio.app.ui.VibeCheckBox;
 import com.vibestudio.app.ui.VibeTerminalLogView;
+import com.vibestudio.app.ux.StatusBadgeView;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -95,9 +96,7 @@ public class OnboardingActivity extends Activity {
     private View mBtnSkipStep3;
     private VibeCheckBox mCheckboxTos;
     private ObjectAnimator mStep1CursorAnimator;
-    private View mStatusBadgeContainer;
-    private View mStatusBadgeDot;
-    private TextView mStatusBadgeText;
+    private StatusBadgeView mStatusBadge;
 
     private Button mBtnConfigGitUser;
     private TextView mTxtGitUserCredentials;
@@ -175,9 +174,7 @@ public class OnboardingActivity extends Activity {
 
             mStep1CursorAnimator = startCursorBlink(findViewById(R.id.onboarding_cursor));
 
-            mStatusBadgeContainer = findViewById(R.id.status_badge_container);
-            mStatusBadgeDot = findViewById(R.id.status_badge_dot);
-            mStatusBadgeText = findViewById(R.id.status_badge_text);
+            mStatusBadge = findViewById(R.id.status_badge);
 
             mBtnStep2Action = findViewById(R.id.btn_step2_action);
             if (mBtnStep2Action != null) {
@@ -322,21 +319,12 @@ public class OnboardingActivity extends Activity {
     }
 
     private void updateStatusBadge(boolean isError, boolean isCompleted) {
-        if (mStatusBadgeContainer == null || mStatusBadgeDot == null || mStatusBadgeText == null) {
-            return;
-        }
+        if (mStatusBadge == null) return;
         if (isError) {
-            mStatusBadgeContainer.setBackgroundResource(R.drawable.bg_status_pill_error);
-            mStatusBadgeDot.setBackgroundResource(R.drawable.dot_error);
-            mStatusBadgeText.setText(R.string.onboarding_status_error);
-            mStatusBadgeText.setTextColor(getColor(R.color.vibe_error_red));
+            mStatusBadge.setStatus(StatusBadgeView.Tone.ERROR, R.string.onboarding_status_error);
         } else {
-            mStatusBadgeContainer.setBackgroundResource(R.drawable.bg_status_pill_progress);
-            mStatusBadgeDot.setBackgroundResource(R.drawable.dot_teal);
-            mStatusBadgeText.setText(isCompleted
-                    ? R.string.onboarding_status_completed
-                    : R.string.onboarding_status_in_progress);
-            mStatusBadgeText.setTextColor(getColor(R.color.vibe_accent_teal));
+            mStatusBadge.setStatus(StatusBadgeView.Tone.ACCENT,
+                    isCompleted ? R.string.onboarding_status_completed : R.string.onboarding_status_in_progress);
         }
     }
 

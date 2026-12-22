@@ -5,7 +5,6 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
-import android.view.View;
 import android.view.Window;
 import android.widget.TextView;
 
@@ -13,14 +12,13 @@ import com.vibestudio.app.R;
 import com.vibestudio.app.db.DatabaseHelper;
 import com.vibestudio.app.env.EnvironmentInstaller;
 import com.vibestudio.app.ui.VibeTerminalLogView;
+import com.vibestudio.app.ux.StatusBadgeView;
 
 /** Shown to existing users after an app update while pending rootfs migrations run; then continues to the original destination. */
 public class MigrationActivity extends Activity {
 
     private TextView mStatusMessage;
-    private View mStatusBadgeContainer;
-    private View mStatusBadgeDot;
-    private TextView mStatusBadgeText;
+    private StatusBadgeView mStatusBadge;
     private VibeTerminalLogView mTerminalLog;
 
     @Override
@@ -37,9 +35,7 @@ public class MigrationActivity extends Activity {
         }
 
         mStatusMessage = findViewById(R.id.status_message);
-        mStatusBadgeContainer = findViewById(R.id.status_badge_container);
-        mStatusBadgeDot = findViewById(R.id.status_badge_dot);
-        mStatusBadgeText = findViewById(R.id.status_badge_text);
+        mStatusBadge = findViewById(R.id.status_badge);
         mTerminalLog = findViewById(R.id.migration_terminal_log);
 
         mStatusMessage.setText(R.string.migration_status_updating);
@@ -87,21 +83,12 @@ public class MigrationActivity extends Activity {
     }
 
     private void updateStatusBadge(boolean isError, boolean isCompleted) {
-        if (mStatusBadgeContainer == null || mStatusBadgeDot == null || mStatusBadgeText == null) {
-            return;
-        }
+        if (mStatusBadge == null) return;
         if (isError) {
-            mStatusBadgeContainer.setBackgroundResource(R.drawable.bg_status_pill_error);
-            mStatusBadgeDot.setBackgroundResource(R.drawable.dot_error);
-            mStatusBadgeText.setText(R.string.onboarding_status_error);
-            mStatusBadgeText.setTextColor(getColor(R.color.vibe_error_red));
+            mStatusBadge.setStatus(StatusBadgeView.Tone.ERROR, R.string.onboarding_status_error);
         } else {
-            mStatusBadgeContainer.setBackgroundResource(R.drawable.bg_status_pill_progress);
-            mStatusBadgeDot.setBackgroundResource(R.drawable.dot_teal);
-            mStatusBadgeText.setText(isCompleted
-                    ? R.string.onboarding_status_completed
-                    : R.string.onboarding_status_in_progress);
-            mStatusBadgeText.setTextColor(getColor(R.color.vibe_accent_teal));
+            mStatusBadge.setStatus(StatusBadgeView.Tone.ACCENT,
+                    isCompleted ? R.string.onboarding_status_completed : R.string.onboarding_status_in_progress);
         }
     }
 }

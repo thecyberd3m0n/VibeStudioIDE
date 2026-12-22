@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/vibe_bg_canvas"
@@ -131,37 +132,12 @@
                     android:textSize="11.5sp" />
             </LinearLayout>
 
-            <LinearLayout
-                android:id="@+id/models_active_status_pill"
+            <com.vibestudio.app.ux.StatusBadgeView
+                android:id="@+id/models_active_status_badge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_status_pill_error"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="10dp"
-                android:paddingTop="5dp"
-                android:paddingEnd="10dp"
-                android:paddingBottom="5dp">
-
-                <View
-                    android:id="@+id/models_active_status_dot"
-                    android:layout_width="6dp"
-                    android:layout_height="6dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/dot_error" />
-
-                <TextView
-                    android:id="@+id/models_active_status_text"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="monospace"
-                    android:includeFontPadding="false"
-                    android:letterSpacing="0.08"
-                    android:text="@string/models_status_setup"
-                    android:textColor="@color/vibe_error_red"
-                    android:textSize="9.5sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+                android:text="@string/models_status_setup"
+                app:vibeTone="error" />
         </LinearLayout>
 
         <!-- Providers Section Divider -->
