@@ -7,35 +7,43 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
 
-import com.vibestudio.app.chat.session.AgentLoopController.StepResult;
 import com.vibestudio.app.chat.agents.Agent;
 import com.vibestudio.app.chat.agents.AgentScanner;
 import com.vibestudio.app.chat.agents.AgentToolPolicy;
 import com.vibestudio.app.chat.compressor.HistoryCompressor;
+import com.vibestudio.app.chat.history.ChatHistoryStore;
+import com.vibestudio.app.chat.history.ChatSessionRecord;
 import com.vibestudio.app.chat.instructions.InstructionsLoader;
 import com.vibestudio.app.chat.model.AiResponse;
 import com.vibestudio.app.chat.model.ChatAttachment;
 import com.vibestudio.app.chat.model.ChatMessage;
-import org.json.JSONObject;
 import com.vibestudio.app.chat.model.ToolResult;
 import com.vibestudio.app.chat.prompt.ToolProtocolPrompt;
 import com.vibestudio.app.chat.router.AiRouter;
 import com.vibestudio.app.chat.safety.PermissionPromptManager;
 import com.vibestudio.app.chat.safety.WorkspaceBoundaryGuard;
 import com.vibestudio.app.chat.safety.WorkspaceChangesetTracker;
+import com.vibestudio.app.chat.session.AgentLoopController.StepResult;
 import com.vibestudio.app.chat.skills.Skill;
 import com.vibestudio.app.chat.skills.SkillScanner;
 import com.vibestudio.app.chat.tool.ToolExecutionManager;
 import com.vibestudio.app.mcp.AutomatorMcpServer;
 import com.vibestudio.app.mcp.McpClientManager;
 import com.vibestudio.app.mcp.model.McpTool;
-import com.vibestudio.app.service.McpService;
 import com.vibestudio.app.service.LogViewerService;
+import com.vibestudio.app.service.McpService;
+
+import org.json.JSONObject;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -44,7 +52,9 @@ public class ChatSession {
 
     private static final String TAG = "ChatSession";
     private static final String GENERIC_ASSISTANT_SENDER = "Assistant";
+    private static final int MAX_TITLE_CHARS = 80;
     public static final int MAX_INPUT_CHARS = 10000;
+    public static final String INTERRUPTED_TOOL_RESULT_TEXT = "No result was recorded for this call (the run was interrupted).";
 
     public interface OnChatMessageListener {
         void onMessageAdded(ChatMessage message);
@@ -52,19 +62,27 @@ public class ChatSession {
     }
 
     private final String mId;
+    private String mTitle;
     private String mWorkspacePath;
+    private final long mCreatedAt;
     private final List<ChatMessage> mMessages = new ArrayList<>();
+    private final List<ChatSessionRecord.Permission> mPermissions = new ArrayList<>();
     private final List<OnChatMessageListener> mListeners = new ArrayList<>();
     private final Handler mMainHandler = new Handler(Looper.getMainLooper());
 
     private final McpClientManager mMcpClientManager;
     private final ToolExecutionManager mToolExecutionManager;
     private final AiRouter mAiRouter;
+    private final ChatHistoryStore mHistoryStore;
+    private final Object mPersistLock = new Object();
     private WorkspaceChangesetTracker mChangesetTracker;
 
-    /** User's one-time answer to the sudo prompt; null until asked. */
-    private volatile Boolean mSudoAllowed;
+    private volatile boolean mPersisted;
+    private volatile boolean mDeleted;
+    private volatile ChatSessionRecord.Status mStatus = ChatSessionRecord.Status.IDLE;
     private String mLastToolName;
+    private String mLastProvider;
+    private String mLastModel;
     private final AgentLoopController mAgentLoop = new AgentLoopController();
     private boolean mIsLoading = false;
     private boolean mIsAgentLoopRunning = false;
@@ -77,28 +95,134 @@ public class ChatSession {
     }
 
     public ChatSession(String workspacePath) {
-        this(workspacePath, AiRouter.getInstance());
+        this(workspacePath, AiRouter.getInstance(), null);
     }
 
     /** Allows tests to supply an isolated router with scripted providers. */
     public ChatSession(String workspacePath, AiRouter aiRouter) {
+        this(workspacePath, aiRouter, null);
+    }
+
+    public ChatSession(String workspacePath, AiRouter aiRouter, ChatHistoryStore historyStore) {
         this.mId = UUID.randomUUID().toString();
+        this.mCreatedAt = System.currentTimeMillis();
         this.mWorkspacePath = workspacePath;
         this.mMcpClientManager = new McpClientManager();
         this.mMcpClientManager.setWorkspacePath(workspacePath);
         this.mToolExecutionManager = new ToolExecutionManager(this.mMcpClientManager);
-        this.mAiRouter = aiRouter;
-        
+        this.mAiRouter = aiRouter != null ? aiRouter : AiRouter.getInstance();
+        this.mHistoryStore = historyStore;
+        this.mPersisted = false;
+
+        this.mMcpClientManager.setOnSkillLoadedListener(skills -> {
+            if (mHistoryStore != null && mPersisted && !mDeleted) {
+                mHistoryStore.updateLoadedSkills(mId, skills);
+            }
+        });
+
         String welcomeMsg = "Hello! Welcome to VibeStudio. How can I assist you?";
         this.mMessages.add(new ChatMessage(GENERIC_ASSISTANT_SENDER, welcomeMsg, false));
+    }
+
+    private ChatSession(ChatSessionRecord.LoadedSession loaded, AiRouter aiRouter, ChatHistoryStore historyStore) {
+        ChatSessionRecord rec = loaded.getSession();
+        this.mId = rec.getId();
+        this.mTitle = rec.getTitle();
+        this.mWorkspacePath = rec.getWorkspacePath();
+        this.mCreatedAt = rec.getCreatedAt();
+        this.mLastToolName = rec.getLastToolName();
+        this.mLastProvider = rec.getLastProvider();
+        this.mLastModel = rec.getLastModel();
+        this.mStatus = rec.getStatus();
+        this.mMcpClientManager = new McpClientManager();
+        this.mMcpClientManager.setWorkspacePath(this.mWorkspacePath);
+        this.mMcpClientManager.restoreLoadedSkills(rec.getLoadedSkills());
+        this.mToolExecutionManager = new ToolExecutionManager(this.mMcpClientManager);
+        this.mAiRouter = aiRouter != null ? aiRouter : AiRouter.getInstance();
+        this.mHistoryStore = historyStore;
+        this.mPersisted = true;
+
+        this.mMessages.addAll(loaded.getMessages());
+        this.mPermissions.addAll(loaded.getPermissions());
+
+        if (rec.getActiveAgentName() != null && !rec.getActiveAgentName().trim().isEmpty()) {
+            this.mActiveAgent = AgentScanner.findAgent(this.mWorkspacePath, rec.getActiveAgentName());
+        }
+
+        this.mMcpClientManager.setOnSkillLoadedListener(skills -> {
+            if (mHistoryStore != null && mPersisted && !mDeleted) {
+                mHistoryStore.updateLoadedSkills(mId, skills);
+            }
+        });
+    }
+
+    /**
+     * Reconstructs a persisted session from SQLite, including messages, attachments, permissions,
+     * loaded skills, and workspace changesets. If the previous run crashed mid-turn ({@code RUNNING}),
+     * any orphaned tool calls are healed and the session status transitions to {@code INTERRUPTED}.
+     */
+    public static ChatSession restore(Context context, ChatSessionRecord.LoadedSession loaded,
+                                      ChatHistoryStore historyStore, AiRouter aiRouter) {
+        if (loaded == null || loaded.getSession() == null) return null;
+        ChatSession session = new ChatSession(loaded, aiRouter, historyStore);
+
+        if (historyStore != null) {
+            WorkspaceChangesetTracker tracker = session.createPersistentChangesetTracker(context);
+            for (ChatSessionRecord.ChangesetEntry entry : loaded.getChangesets()) {
+                tracker.restoreRecord(new WorkspaceChangesetTracker.FileChangeRecord(
+                        entry.getFilePath(), entry.getChangeType(), new File(entry.getBackupPath())));
+            }
+            session.mChangesetTracker = tracker;
+        }
+
+        if (session.mStatus == ChatSessionRecord.Status.RUNNING) {
+            session.recoverInterruptedTurn();
+        }
+        return session;
     }
 
     public String getId() {
         return mId;
     }
 
+    public String getTitle() {
+        return mTitle;
+    }
+
+    public long getCreatedAt() {
+        return mCreatedAt;
+    }
+
     public String getWorkspacePath() {
         return mWorkspacePath;
+    }
+
+    public ChatSessionRecord.Status getStatus() {
+        return mStatus;
+    }
+
+    public boolean wasInterrupted() {
+        return mStatus == ChatSessionRecord.Status.INTERRUPTED;
+    }
+
+    public boolean isPersisted() {
+        return mPersisted;
+    }
+
+    public boolean isDeleted() {
+        return mDeleted;
+    }
+
+    public String getLastProvider() {
+        return mLastProvider;
+    }
+
+    public String getLastModel() {
+        return mLastModel;
+    }
+
+    public synchronized List<ChatSessionRecord.Permission> getPermissions() {
+        return Collections.unmodifiableList(new ArrayList<>(mPermissions));
     }
 
     public void setWorkspacePath(String workspacePath) {
@@ -106,13 +230,49 @@ public class ChatSession {
         if (this.mMcpClientManager != null) {
             this.mMcpClientManager.setWorkspacePath(workspacePath);
         }
+        if (mHistoryStore != null && mPersisted && !mDeleted) {
+            mHistoryStore.updateWorkspacePath(mId, workspacePath);
+        }
     }
 
     public synchronized WorkspaceChangesetTracker getChangesetTracker(Context context) {
-        if (mChangesetTracker == null && context != null) {
-            mChangesetTracker = new WorkspaceChangesetTracker(context);
+        if (mChangesetTracker == null) {
+            if (mHistoryStore != null) {
+                mChangesetTracker = createPersistentChangesetTracker(context);
+            } else if (context != null) {
+                mChangesetTracker = new WorkspaceChangesetTracker(context);
+            }
         }
         return mChangesetTracker;
+    }
+
+    private WorkspaceChangesetTracker createPersistentChangesetTracker(Context context) {
+        return WorkspaceChangesetTracker.forBackupDir(
+                context,
+                mHistoryStore.getSessionBackupDir(mId),
+                new WorkspaceChangesetTracker.Listener() {
+                    @Override
+                    public void onChangeRecorded(WorkspaceChangesetTracker.FileChangeRecord record) {
+                        if (mPersisted && !mDeleted && record != null && record.getBackupFile() != null) {
+                            mHistoryStore.upsertChangesetEntry(mId, record.getFilePath(),
+                                    record.getChangeType(), record.getBackupFile().getAbsolutePath());
+                        }
+                    }
+
+                    @Override
+                    public void onChangeRemoved(String filePath) {
+                        if (mPersisted && !mDeleted) {
+                            mHistoryStore.deleteChangesetEntry(mId, filePath);
+                        }
+                    }
+
+                    @Override
+                    public void onCleared() {
+                        if (mPersisted && !mDeleted) {
+                            mHistoryStore.clearChangesets(mId);
+                        }
+                    }
+                });
     }
 
     public synchronized List<ChatMessage> getMessages() {
@@ -174,18 +334,25 @@ public class ChatSession {
 
     public void stopAgentExecution() {
         LogViewerService.getInstance().i(TAG, "Agent execution stop requested by user.");
-        new Thread(new Runnable() { @Override public void run() { AutomatorMcpServer.endSessionIfActive(); } }, "automator-end").start();
-
+        new Thread(AutomatorMcpServer::endSessionIfActive, "automator-end").start();
         mStopRequested = true;
-        mMainHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                synchronized (ChatSession.this) {
-                    mIsLoading = false;
-                    notifyLoading(false);
-                }
+        appendAndPersist(null, ChatSessionRecord.Status.STOPPED, false, false, null);
+        notifyLoading(false);
+    }
+
+    /** Stops and invalidates a deleted session so stale hosts cannot write back to SQLite. */
+    public void markDeleted() {
+        mStopRequested = true;
+        synchronized (mPersistLock) {
+            mDeleted = true;
+            mPersisted = false;
+            synchronized (this) {
+                mIsLoading = false;
+                mStatus = ChatSessionRecord.Status.STOPPED;
             }
-        });
+        }
+        new Thread(AutomatorMcpServer::endSessionIfActive, "automator-end").start();
+        notifyLoading(false);
     }
 
     public void stopGeneration() {
@@ -210,26 +377,49 @@ public class ChatSession {
         addUserMessage(context, userText, attachments);
     }
 
-    public void retry(final Context context) {
-        if (mIsLoading) return;
-        synchronized (this) {
-            if (!mMessages.isEmpty()) {
-                ChatMessage last = mMessages.get(mMessages.size() - 1);
-                if (last.isError() || last.getType() == ChatMessage.MessageType.ERROR) {
-                    mMessages.remove(mMessages.size() - 1);
-                }
+    /** Continues a session that was interrupted by a crash/kill without requiring a new user prompt. */
+    public void resumeInterrupted(final Context context) {
+        synchronized (mPersistLock) {
+            if (mDeleted) return;
+            synchronized (this) {
+                if (mIsLoading) return;
+                mIsLoading = true;
+                mStatus = ChatSessionRecord.Status.RUNNING;
+            }
+            if (mHistoryStore != null && mPersisted) {
+                mHistoryStore.updateStatus(mId, ChatSessionRecord.Status.RUNNING);
             }
         }
-        mIsLoading = true;
         AutomatorMcpServer.resumeIfActive();
-
         mStopRequested = false;
-        mMainHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                notifyLoading(true);
+        notifyLoading(true);
+        startAgentLoop(context);
+    }
+
+    public void retry(final Context context) {
+        synchronized (mPersistLock) {
+            if (mDeleted) return;
+            boolean removedError = false;
+            synchronized (this) {
+                if (mIsLoading) return;
+                if (!mMessages.isEmpty()) {
+                    ChatMessage last = mMessages.get(mMessages.size() - 1);
+                    if (last.isError() || last.getType() == ChatMessage.MessageType.ERROR) {
+                        mMessages.remove(mMessages.size() - 1);
+                        removedError = true;
+                    }
+                }
+                mIsLoading = true;
+                mStatus = ChatSessionRecord.Status.RUNNING;
             }
-        });
+            if (mHistoryStore != null && mPersisted) {
+                if (removedError) mHistoryStore.deleteLastErrorMessage(mId);
+                mHistoryStore.updateStatus(mId, ChatSessionRecord.Status.RUNNING);
+            }
+        }
+        AutomatorMcpServer.resumeIfActive();
+        mStopRequested = false;
+        notifyLoading(true);
         startAgentLoop(context);
     }
 
@@ -238,23 +428,19 @@ public class ChatSession {
     }
 
     public void addUserMessage(final Context context, final String userText, final List<ChatAttachment> attachments) {
-        if (userText == null || userText.trim().isEmpty()) return;
+        if (mDeleted || userText == null || userText.trim().isEmpty()) return;
 
         McpService.ensureStarted();
         mStopRequested = false;
         AutomatorMcpServer.resumeIfActive();
 
-        String messageToStore = userText;
-        if (messageToStore.length() > MAX_INPUT_CHARS) {
-            messageToStore = messageToStore.substring(0, MAX_INPUT_CHARS);
-        }
+        String messageToStore = userText.length() > MAX_INPUT_CHARS
+                ? userText.substring(0, MAX_INPUT_CHARS) : userText;
         Agent newActiveAgent = null;
         String trimmed = userText.trim();
         if (trimmed.startsWith("/")) {
             int spaceIdx = trimmed.indexOf(" ");
-            String cmdName = spaceIdx > 0 ? trimmed.substring(1, spaceIdx) : trimmed.substring(1);
-            cmdName = cmdName.toLowerCase().trim();
-
+            String cmdName = (spaceIdx > 0 ? trimmed.substring(1, spaceIdx) : trimmed.substring(1)).toLowerCase().trim();
             Skill matchedSkill = resolveSkill(cmdName);
             Agent matchedAgent = matchedSkill == null ? AgentScanner.findAgent(mWorkspacePath, cmdName) : null;
 
@@ -268,15 +454,16 @@ public class ChatSession {
         }
         mActiveAgent = newActiveAgent;
 
-        ChatMessage userMsg = (attachments != null && !attachments.isEmpty()) ? new ChatMessage("User", messageToStore, true, attachments) : new ChatMessage("User", messageToStore, true);
+        ChatMessage userMsg = (attachments != null && !attachments.isEmpty())
+                ? new ChatMessage("User", messageToStore, true, attachments)
+                : new ChatMessage("User", messageToStore, true);
 
-        synchronized (this) {
-            mMessages.add(userMsg);
-            mIsLoading = true;
-            notifyMessageAdded(userMsg);
-            notifyLoading(true);
+        if (!appendAndPersist(Collections.singletonList(userMsg),
+                ChatSessionRecord.Status.RUNNING, true, true, messageToStore)) {
+            return;
         }
-
+        notifyMessageAdded(userMsg);
+        notifyLoading(true);
         startAgentLoop(context);
     }
 
@@ -289,6 +476,9 @@ public class ChatSession {
             mIsAgentLoopRunning = true;
         }
         mLastToolName = null;
+        if (mHistoryStore != null && mPersisted && !mDeleted) {
+            mHistoryStore.updateLastTool(mId, null);
+        }
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -302,7 +492,9 @@ public class ChatSession {
                 } finally {
                     synchronized (ChatSession.this) {
                         mIsAgentLoopRunning = false;
+                        mIsLoading = false;
                     }
+                    notifyLoading(false);
                 }
             }
         }, "chat-agent-loop").start();
@@ -317,7 +509,6 @@ public class ChatSession {
         m = m.toLowerCase();
         return m.contains("timeout") || m.contains("timed out");
     }
-
 
     private StepResult runTurn(final Context context) {
         if (mStopRequested) {
@@ -334,9 +525,13 @@ public class ChatSession {
         }
         String activeProviderName = mAiRouter.getActiveProviderName();
         String activeModelName = mAiRouter.getActiveModelName(activeProviderName);
-        // Messages produced during this turn are attributed to the model that generated them, so a
-        // single chat window can show which model authored each reply after the user switches.
-        final String modelAuthor = resolveModelAuthor(activeProviderName, activeModelName);
+        if (!Objects.equals(mLastProvider, activeProviderName) || !Objects.equals(mLastModel, activeModelName)) {
+            mLastProvider = activeProviderName;
+            mLastModel = activeModelName;
+            if (mHistoryStore != null && mPersisted && !mDeleted) {
+                mHistoryStore.updateLastModel(mId, activeProviderName, activeModelName);
+            }
+        }
 
         List<ChatMessage> snapshot;
         synchronized (this) {
@@ -372,7 +567,6 @@ public class ChatSession {
                     buildSystemInstruction(context, nativeTools, parallelCalls, activeAgent), snapshot,
                     nativeTools ? declaredTools(toolPolicy) : null);
         }
-
 
         // The API refused the declared tools: ask again with the text protocol (prompt rebuilt with the schemas
         // and call format) and, if that works, remember to use it for this model.
@@ -421,7 +615,7 @@ public class ChatSession {
         }
 
         if (reasoningContent != null && !reasoningContent.trim().isEmpty()) {
-            postReasoningMessage(modelAuthor, reasoningContent.trim());
+            postReasoningMessage(activeProviderName, activeModelName, reasoningContent.trim());
         }
 
         // 1. Tool call parsing. Every call in the reply is run in order when the model supports parallel calls,
@@ -451,36 +645,34 @@ public class ChatSession {
                     String errorMsg = "Error: " + e.getMessage();
                     LogViewerService.getInstance().e(TAG, errorMsg);
                     postToolStatusMessage(rawReply, ChatMessage.MessageType.ERROR, "tool", null);
-                    ChatMessage modelCallMsg = new ChatMessage(modelAuthor, rawReply, false, ChatMessage.MessageType.TOOL_CALL, "tool", null);
-                    ChatMessage toolResultMsg = new ChatMessage("System Tool", errorMsg, true, ChatMessage.MessageType.ERROR, "tool", null);
-                    synchronized (ChatSession.this) {
-                        mMessages.add(modelCallMsg);
-                        mMessages.add(toolResultMsg);
-                    }
+                    ChatMessage modelCallMsg = new ChatMessage(GENERIC_ASSISTANT_SENDER, rawReply, false,
+                            ChatMessage.MessageType.TOOL_CALL, "tool", null).withModel(activeProviderName, activeModelName);
+                    ChatMessage toolResultMsg = new ChatMessage("System Tool", errorMsg, true,
+                            ChatMessage.MessageType.ERROR, "tool", null);
+                    appendAndPersist(Arrays.asList(modelCallMsg, toolResultMsg),
+                            ChatSessionRecord.Status.ERROR, false, false, null);
                     notifyMessageAdded(modelCallMsg);
                     notifyMessageAdded(toolResultMsg);
                     notifyLoading(false);
                     return StepResult.FINISHED;
                 }
-                if (runToolCall(context, prep, parsedCalls.get(i), modelAuthor, activeAgent, toolPolicy, snapshotSize) == StepResult.FINISHED) {
+                if (runToolCall(context, prep, parsedCalls.get(i), activeProviderName, activeModelName, activeAgent, toolPolicy, snapshotSize) == StepResult.FINISHED) {
                     return StepResult.FINISHED;
                 }
             }
             for (int i = allowed; i < parsedCalls.size(); i++) {
-                recordSkippedToolCall(modelAuthor, parsedCalls.get(i), allowed);
+                recordSkippedToolCall(activeProviderName, activeModelName, parsedCalls.get(i), allowed);
             }
             return StepResult.CONTINUE;
         }
 
         // A reply without a tool call is not a finish signal; only 'task_complete' is, so the loop keeps nudging.
         // A cap on consecutive nudges is tracked as a future enhancement (issue #34).
-        ChatMessage replyMsg = new ChatMessage(modelAuthor, rawReply, false);
+        ChatMessage replyMsg = new ChatMessage(GENERIC_ASSISTANT_SENDER, rawReply, false).withModel(activeProviderName, activeModelName);
         ChatMessage nudgeMsg = new ChatMessage("System Tool", AgentLoopController.nudgeFor(mLastToolName), true);
-        synchronized (this) {
-            mMessages.add(replyMsg);
-            mMessages.add(nudgeMsg);
+        if (appendAndPersist(Arrays.asList(replyMsg, nudgeMsg), null, null, false, null)) {
+            notifyMessageAdded(replyMsg);
         }
-        notifyMessageAdded(replyMsg);
         return StepResult.CONTINUE;
     }
 
@@ -542,29 +734,31 @@ public class ChatSession {
     }
 
     /** Tells the model that a call beyond the per-response limit was not run, as that call's result. */
-    private void recordSkippedToolCall(String modelAuthor, TurnCall turnCall, int allowed) {
+    private void recordSkippedToolCall(String providerName, String modelId, TurnCall turnCall, int allowed) {
         String toolName = turnCall.call.optString("tool", "tool");
         JSONObject args = turnCall.call.optJSONObject("args");
         String note = "Not executed: only " + allowed + " tool call" + (allowed == 1 ? " is" : "s are")
                 + " run per response. Call '" + toolName + "' again in a later response if it is still needed.";
-        ChatMessage modelCallMsg = turnCall.linkCall(new ChatMessage(modelAuthor, turnCall.call.toString(), false, ChatMessage.MessageType.TOOL_CALL, toolName, args));
-        ChatMessage toolResultMsg = turnCall.linkResult(new ChatMessage("System Tool", note, true, ChatMessage.MessageType.ERROR, toolName, null));
-        synchronized (ChatSession.this) {
-            mMessages.add(modelCallMsg);
-            mMessages.add(toolResultMsg);
-        }
+        ChatMessage modelCallMsg = turnCall.linkCall(new ChatMessage(GENERIC_ASSISTANT_SENDER, turnCall.call.toString(),
+                false, ChatMessage.MessageType.TOOL_CALL, toolName, args).withModel(providerName, modelId));
+        ChatMessage toolResultMsg = turnCall.linkResult(new ChatMessage("System Tool", note, true,
+                ChatMessage.MessageType.ERROR, toolName, null));
+        appendAndPersist(Arrays.asList(modelCallMsg, toolResultMsg), null, null, false, null);
         postToolStatusMessage(note, ChatMessage.MessageType.ERROR, toolName, args);
     }
 
     /** Runs one prepared tool call: agent allow-list, workspace boundary, execution and history entries. */
-    private StepResult runToolCall(Context context, ToolExecutionManager.PreparedToolCall prep, TurnCall turnCall, String modelAuthor,
-                                   Agent activeAgent, AgentToolPolicy toolPolicy, int snapshotSize) {
+    private StepResult runToolCall(Context context, ToolExecutionManager.PreparedToolCall prep, TurnCall turnCall,
+                                   String providerName, String modelId, Agent activeAgent, AgentToolPolicy toolPolicy, int snapshotSize) {
         JSONObject toolCallObj = prep.getToolCallObj();
         String toolName = prep.getToolName();
         JSONObject args = prep.getArgs();
         String callText = toolCallObj.toString();
 
         mLastToolName = toolName;
+        if (mHistoryStore != null && mPersisted && !mDeleted) {
+            mHistoryStore.updateLastTool(mId, toolName);
+        }
 
         if (McpClientManager.isTaskCompleteTool(toolName)) {
             String summary = args.optString("summary", "").trim();
@@ -582,11 +776,10 @@ public class ChatSession {
             if (hasInterjectedUserMessage) {
                 LogViewerService.getInstance().i(TAG, "task_complete called but new interjected user message detected. Continuing agent loop.");
                 if (!summary.isEmpty()) {
-                    ChatMessage assistantMsg = new ChatMessage(modelAuthor, summary, false);
-                    synchronized (ChatSession.this) {
-                        mMessages.add(assistantMsg);
+                    ChatMessage assistantMsg = new ChatMessage(GENERIC_ASSISTANT_SENDER, summary, false).withModel(providerName, modelId);
+                    if (appendAndPersist(Collections.singletonList(assistantMsg), null, null, false, null)) {
+                        notifyMessageAdded(assistantMsg);
                     }
-                    notifyMessageAdded(assistantMsg);
                 }
                 return StepResult.CONTINUE;
             }
@@ -596,7 +789,7 @@ public class ChatSession {
             if (summary.isEmpty()) {
                 finishLoading();
             } else {
-                postAssistantResponse(modelAuthor, summary);
+                postAssistantResponse(providerName, modelId, summary);
             }
             return StepResult.FINISHED;
         }
@@ -605,7 +798,7 @@ public class ChatSession {
         if (toolPolicy.isEnforced() && !McpClientManager.isMetaTool(toolName) && !McpClientManager.TOOL_SLEEP.equalsIgnoreCase(toolName) && !toolPolicy.isAllowed(toolName)) {
             String blockedMsg = "Error: Tool '" + toolName + "' is not permitted for agent '" + activeAgent.getName()
                     + "' (restricted by its 'tools' list). Use only permitted tools or answer without it.";
-            recordBlockedToolCall(modelAuthor, turnCall, callText, toolName, args, blockedMsg);
+            recordBlockedToolCall(providerName, modelId, turnCall, callText, toolName, args, blockedMsg);
             return StepResult.CONTINUE;
         }
 
@@ -614,36 +807,43 @@ public class ChatSession {
             List<String> targetPaths = WorkspaceBoundaryGuard.getToolTargetPaths(toolName, args);
             for (String targetPath : targetPaths) {
                 boolean insideWorkspace = WorkspaceBoundaryGuard.isWithinWorkspace(targetPath, mWorkspacePath);
-                if (!insideWorkspace) {
+                if (!insideWorkspace && !hasGrantedPathPermission(targetPath)) {
                     boolean granted = PermissionPromptManager.getInstance().requestPermissionSync(context, toolName, targetPath);
                     if (!granted) {
-                        recordBlockedToolCall(modelAuthor, turnCall, callText, toolName, args,
+                        recordBlockedToolCall(providerName, modelId, turnCall, callText, toolName, args,
                                 "Error: Access denied to path outside workspace boundary (" + targetPath + ").");
                         return StepResult.CONTINUE;
                     }
+                    recordPermission(ChatSessionRecord.Permission.TYPE_PATH, targetPath, true);
                 }
             }
         }
         // 2b. sudo escalation: ask the user at most once per session, remember the answer.
         if (Pattern.compile("(^|[^\\w-])sudo(\\s|$)").matcher(args.toString().replace("\\n", " ")).find()) {
-            if (mSudoAllowed == null) {
-                mSudoAllowed = PermissionPromptManager.getInstance().promptSync(context, "⚠️ Superuser (sudo) Request",
+            Boolean sudoAllowed = getSudoPermission();
+            if (sudoAllowed == null) {
+                boolean allowed = PermissionPromptManager.getInstance().promptSync(context, "⚠️ Superuser (sudo) Request",
                         "The AI Agent wants to run commands with sudo (as root in the Debian environment). "
                                 + "Your answer applies to the rest of this chat session.\n\nAllow sudo?", "Allow sudo", () -> { });
+                recordPermission(ChatSessionRecord.Permission.TYPE_SUDO, "", allowed);
+                sudoAllowed = allowed;
             }
-            if (!mSudoAllowed) {
-                recordBlockedToolCall(modelAuthor, turnCall, callText, toolName, args,
+            if (!sudoAllowed) {
+                recordBlockedToolCall(providerName, modelId, turnCall, callText, toolName, args,
                         "Error: The user denied sudo for this session. Do not use sudo; run as the current user.");
                 return StepResult.CONTINUE;
             }
         }
 
-
-
         String requestMsg = prep.getFormattedText() != null ? prep.getFormattedText().toString() : callText;
         LogViewerService.getInstance().i(TAG, "Executing tool call requested by AI: " + toolName + " | Args: " + args.toString());
 
         postToolStatusMessage(requestMsg, ChatMessage.MessageType.TOOL_CALL, toolName, args);
+
+        // Persist the model's tool call BEFORE executing the tool so a mid-tool crash preserves the call.
+        ChatMessage modelCallMsg = turnCall.linkCall(new ChatMessage(GENERIC_ASSISTANT_SENDER, callText, false,
+                ChatMessage.MessageType.TOOL_CALL, toolName, args).withModel(providerName, modelId));
+        appendAndPersist(Collections.singletonList(modelCallMsg), null, null, false, null);
 
         // Execute tool with context pass-through
         mAgentLoop.setState(AgentLoopController.State.EXECUTING_TOOL);
@@ -657,26 +857,23 @@ public class ChatSession {
             toolResult.getOutput().remove("image_mime");
         }
 
-        // Record assistant call and system tool result in conversation history (for LLM context)
-        ChatMessage modelCallMsg = turnCall.linkCall(new ChatMessage(modelAuthor, callText, false, ChatMessage.MessageType.TOOL_CALL, toolName, args));
         ChatMessage toolResultMsg = turnCall.linkResult(new ChatMessage("System Tool", toolResult.getFormattedOutput(), true,
                 toolResult.isError() ? ChatMessage.MessageType.ERROR : ChatMessage.MessageType.TOOL_RESULT, toolName, null));
 
         ChatMessage imageMsg = null;
-        synchronized (ChatSession.this) {
-            mMessages.add(modelCallMsg);
-            mMessages.add(toolResultMsg);
-            if (!imageBase64.isEmpty()) {
-                List<ChatAttachment> shot = new ArrayList<>();
-                byte[] imgBytes = Base64.decode(imageBase64, Base64.DEFAULT);
-                Bitmap thumb = BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.length);
-                shot.add(new ChatAttachment(toolName + ".jpg", imageMime, imageBase64, ChatAttachment.AttachmentType.PHOTO, thumb));
-                imageMsg = ChatMessage.toolImage(toolName, "Image returned by " + toolName + ":", shot);
-                mMessages.add(imageMsg);
-            }
+        List<ChatMessage> toPersist = new ArrayList<>(2);
+        toPersist.add(toolResultMsg);
+        if (!imageBase64.isEmpty()) {
+            byte[] imgBytes = Base64.decode(imageBase64, Base64.DEFAULT);
+            Bitmap thumb = BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.length);
+            imageMsg = ChatMessage.toolImage(toolName, "Image returned by " + toolName + ":",
+                    Collections.singletonList(new ChatAttachment(toolName + ".jpg", imageMime, imageBase64,
+                            ChatAttachment.AttachmentType.PHOTO, thumb)));
+            toPersist.add(imageMsg);
         }
-        if (imageMsg != null) notifyMessageAdded(imageMsg);
-
+        if (appendAndPersist(toPersist, null, null, false, null) && imageMsg != null) {
+            notifyMessageAdded(imageMsg);
+        }
 
         // If execution caused an error, notify UI
         if (toolResult.isError()) {
@@ -685,7 +882,6 @@ public class ChatSession {
             String errOut = toolResult.getFormattedOutput();
             if (errOut != null && errOut.contains("Error 15:")) mStopRequested = true;
         }
-
 
         if (mStopRequested) {
             postAssistantResponse("⏹️ Operation stopped by user.");
@@ -697,15 +893,156 @@ public class ChatSession {
         return StepResult.CONTINUE;
     }
 
-    private void recordBlockedToolCall(String modelAuthor, TurnCall turnCall, String callText, String toolName, JSONObject args, String blockedMsg) {
+    private void recordBlockedToolCall(String providerName, String modelId, TurnCall turnCall, String callText,
+                                       String toolName, JSONObject args, String blockedMsg) {
         postToolStatusMessage(blockedMsg, ChatMessage.MessageType.ERROR, toolName, args);
+        ChatMessage modelCallMsg = turnCall.linkCall(new ChatMessage(GENERIC_ASSISTANT_SENDER, callText, false,
+                ChatMessage.MessageType.TOOL_CALL, toolName, args).withModel(providerName, modelId));
+        ChatMessage toolResultMsg = turnCall.linkResult(new ChatMessage("System Tool", blockedMsg, true,
+                ChatMessage.MessageType.ERROR, toolName, null));
+        appendAndPersist(Arrays.asList(modelCallMsg, toolResultMsg), null, null, false, null);
+    }
 
-        ChatMessage modelCallMsg = turnCall.linkCall(new ChatMessage(modelAuthor, callText, false, ChatMessage.MessageType.TOOL_CALL, toolName, args));
-        ChatMessage toolResultMsg = turnCall.linkResult(new ChatMessage("System Tool", blockedMsg, true, ChatMessage.MessageType.ERROR, toolName, null));
-        synchronized (ChatSession.this) {
-            mMessages.add(modelCallMsg);
-            mMessages.add(toolResultMsg);
+    /**
+     * Heals sessions that crashed mid-turn: any linked TOOL_CALL without a matching result gets a
+     * persisted interrupted-result message so provider APIs accept the restored conversation cleanly.
+     */
+    private void recoverInterruptedTurn() {
+        List<ChatMessage> syntheticResults = new ArrayList<>();
+        synchronized (this) {
+            Map<String, ChatMessage> unclosedCalls = new LinkedHashMap<>();
+            for (ChatMessage msg : mMessages) {
+                if (msg.getCallId() == null || msg.getTurnId() == null) continue;
+                if (msg.getType() == ChatMessage.MessageType.TOOL_CALL) {
+                    unclosedCalls.put(msg.getCallId(), msg);
+                } else if (msg.getType() == ChatMessage.MessageType.TOOL_RESULT
+                        || msg.getType() == ChatMessage.MessageType.ERROR) {
+                    unclosedCalls.remove(msg.getCallId());
+                }
+            }
+            for (ChatMessage orphanedCall : unclosedCalls.values()) {
+                syntheticResults.add(new ChatMessage("System Tool", INTERRUPTED_TOOL_RESULT_TEXT, true,
+                        ChatMessage.MessageType.ERROR, orphanedCall.getToolName(), null)
+                        .withToolLink(orphanedCall.getCallId(), orphanedCall.getTurnId(), null, null));
+            }
         }
+        appendAndPersist(syntheticResults, ChatSessionRecord.Status.INTERRUPTED, false, false, null);
+    }
+
+    private synchronized Boolean getSudoPermission() {
+        for (int i = mPermissions.size() - 1; i >= 0; i--) {
+            ChatSessionRecord.Permission perm = mPermissions.get(i);
+            if (ChatSessionRecord.Permission.TYPE_SUDO.equals(perm.getType())) {
+                return perm.isGranted();
+            }
+        }
+        return null;
+    }
+
+    private synchronized boolean hasGrantedPathPermission(String targetPath) {
+        if (targetPath == null) return true;
+        for (ChatSessionRecord.Permission perm : mPermissions) {
+            if (ChatSessionRecord.Permission.TYPE_PATH.equals(perm.getType()) && perm.isGranted()) {
+                String granted = perm.getTarget();
+                if (targetPath.equals(granted) || targetPath.startsWith(granted + "/")) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void recordPermission(String type, String target, boolean granted) {
+        String normalizedTarget = target != null ? target : "";
+        long now = System.currentTimeMillis();
+        synchronized (this) {
+            for (int i = mPermissions.size() - 1; i >= 0; i--) {
+                ChatSessionRecord.Permission p = mPermissions.get(i);
+                if (type.equals(p.getType()) && normalizedTarget.equals(p.getTarget())) {
+                    mPermissions.remove(i);
+                }
+            }
+            mPermissions.add(new ChatSessionRecord.Permission(type, normalizedTarget, granted, now));
+        }
+        if (mHistoryStore != null && mPersisted && !mDeleted) {
+            mHistoryStore.upsertPermission(mId, type, normalizedTarget, granted);
+        }
+    }
+
+    /**
+     * Atomically appends messages / updates status in memory and persists them in the exact same order
+     * under {@link #mPersistLock}, ensuring SQLite {@code seq} matches live {@link #mMessages} order
+     * and {@link #mPersisted} flips to {@code true} only after the initial transaction commits.
+     */
+    private boolean appendAndPersist(List<ChatMessage> newMessages,
+                                     ChatSessionRecord.Status newStatus,
+                                     Boolean newLoading,
+                                     boolean updateActiveAgent,
+                                     String titleSeed) {
+        synchronized (mPersistLock) {
+            if (mDeleted) return false;
+            ChatSessionRecord initialRecord = null;
+            List<ChatMessage> initialMessages = null;
+            List<ChatSessionRecord.Permission> initialPermissions = null;
+            List<WorkspaceChangesetTracker.FileChangeRecord> initialChangesets = null;
+            boolean alreadyPersisted;
+            synchronized (this) {
+                if (newMessages != null) {
+                    for (ChatMessage m : newMessages) {
+                        if (m != null) mMessages.add(m);
+                    }
+                }
+                if (newStatus != null) mStatus = newStatus;
+                if (newLoading != null) mIsLoading = newLoading;
+                if (titleSeed != null && (mTitle == null || mTitle.isEmpty())) {
+                    mTitle = deriveTitle(titleSeed);
+                }
+                alreadyPersisted = mPersisted;
+                if (mHistoryStore != null && !mPersisted && mTitle != null && !mTitle.isEmpty()) {
+                    initialMessages = new ArrayList<>(mMessages);
+                    initialPermissions = new ArrayList<>(mPermissions);
+                    initialChangesets = mChangesetTracker != null ? mChangesetTracker.getChanges() : null;
+                    initialRecord = buildSessionRecordLocked();
+                }
+            }
+            if (mHistoryStore != null) {
+                if (initialRecord != null) {
+                    if (mHistoryStore.saveSessionWithInitialState(initialRecord, initialMessages,
+                            initialPermissions, initialChangesets,
+                            ChatSessionManager.getInstance().getActiveSessionIds())) {
+                        mPersisted = true;
+                    }
+                } else if (alreadyPersisted) {
+                    if (newMessages != null && !newMessages.isEmpty()) {
+                        mHistoryStore.appendMessages(mId, newMessages);
+                    }
+                    if (updateActiveAgent) {
+                        Agent active = mActiveAgent;
+                        mHistoryStore.updateActiveAgent(mId, active != null ? active.getName() : null);
+                    }
+                    if (newStatus != null) {
+                        mHistoryStore.updateStatus(mId, newStatus);
+                    }
+                }
+            }
+            return true;
+        }
+    }
+
+    private ChatSessionRecord buildSessionRecordLocked() {
+        Agent agent = mActiveAgent;
+        long now = System.currentTimeMillis();
+        return new ChatSessionRecord(
+                mId, mTitle, mWorkspacePath, agent != null ? agent.getName() : null,
+                mMcpClientManager.getLoadedSkills(), mLastToolName, mLastProvider, mLastModel,
+                mStatus, mCreatedAt, now);
+    }
+
+    private static String deriveTitle(String userText) {
+        if (userText == null) return "";
+        String singleLine = userText.replaceAll("\\s+", " ").trim();
+        return singleLine.length() <= MAX_TITLE_CHARS
+                ? singleLine : singleLine.substring(0, MAX_TITLE_CHARS - 1).trim() + "…";
     }
 
     private static String buildActiveAgentSection(Agent agent) {
@@ -720,119 +1057,88 @@ public class ChatSession {
         return sb.toString();
     }
 
-    private void postReasoningMessage(final String sender, final String text) {
+    private void postReasoningMessage(final String providerName, final String modelId, final String text) {
         if (text == null || text.trim().isEmpty()) return;
-        ChatMessage msg = new ChatMessage(sender, text, false, ChatMessage.MessageType.REASONING);
-        synchronized (this) {
-            mMessages.add(msg);
+        ChatMessage msg = new ChatMessage(GENERIC_ASSISTANT_SENDER, text, false, ChatMessage.MessageType.REASONING)
+                .withModel(providerName, modelId);
+        if (appendAndPersist(Collections.singletonList(msg), null, null, false, null)) {
+            notifyMessageAdded(msg);
         }
-        notifyMessageAdded(msg);
     }
 
     private void postToolStatusMessage(final String summaryText, final ChatMessage.MessageType type, final String toolName, final JSONObject toolArgs) {
-        mMainHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                ChatMessage toolMsg = new ChatMessage("System Tool", summaryText, false, type, toolName, toolArgs);
-                synchronized (ChatSession.this) {
-                    notifyMessageAdded(toolMsg);
-                }
+        mMainHandler.post(() -> {
+            ChatMessage toolMsg = new ChatMessage("System Tool", summaryText, false, type, toolName, toolArgs);
+            synchronized (ChatSession.this) {
+                notifyMessageAdded(toolMsg);
             }
         });
     }
 
     /** Builds the sender label, e.g. "GitHub Copilot gpt-4o"; falls back to whichever part is known. */
     static String resolveModelAuthor(String providerName, String modelName) {
-        String provider = providerName != null ? providerName.trim() : "";
-        String model = modelName != null ? modelName.trim() : "";
-        if (!provider.isEmpty() && !model.isEmpty()) return provider + " " + model;
-        if (!model.isEmpty()) return model;
-        if (!provider.isEmpty()) return provider;
-        return GENERIC_ASSISTANT_SENDER;
+        return ChatMessage.formatModelSender(providerName, modelName);
     }
 
     private void finishLoading() {
         // agent loop ended (task_complete / stop / error): drop the Automator frame + bubble
-        new Thread(new Runnable() { @Override public void run() { AutomatorMcpServer.endSessionIfActive(); } }, "automator-end").start();
-        mMainHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                synchronized (ChatSession.this) {
-                    mIsLoading = false;
-                    notifyLoading(false);
-                }
-            }
-        });
+        new Thread(AutomatorMcpServer::endSessionIfActive, "automator-end").start();
+        ChatSessionRecord.Status nextStatus = mStopRequested
+                ? ChatSessionRecord.Status.STOPPED
+                : ChatSessionRecord.Status.IDLE;
+        appendAndPersist(null, nextStatus, null, false, null);
     }
-
 
     private void postAssistantResponse(final String reply) {
-        postAssistantResponse(GENERIC_ASSISTANT_SENDER, reply);
+        postAssistantResponse(null, null, reply);
     }
 
-    private void postAssistantResponse(final String sender, final String reply) {
-        mMainHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                ChatMessage assistantMsg = new ChatMessage(sender, reply, false);
-                synchronized (ChatSession.this) {
-                    mMessages.add(assistantMsg);
-                    mIsLoading = false;
-                    notifyMessageAdded(assistantMsg);
-                    notifyLoading(false);
-                }
-            }
-        });
+    private void postAssistantResponse(final String providerName, final String modelId, final String reply) {
+        ChatMessage assistantMsg = (providerName != null || modelId != null)
+                ? new ChatMessage(GENERIC_ASSISTANT_SENDER, reply, false).withModel(providerName, modelId)
+                : new ChatMessage(GENERIC_ASSISTANT_SENDER, reply, false);
+        ChatSessionRecord.Status nextStatus = mStopRequested
+                ? ChatSessionRecord.Status.STOPPED
+                : ChatSessionRecord.Status.IDLE;
+        if (appendAndPersist(Collections.singletonList(assistantMsg), nextStatus, null, false, null)) {
+            notifyMessageAdded(assistantMsg);
+        }
     }
 
     private void postErrorResponse(final String errorMessage) {
-        mMainHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                ChatMessage errorMsg = new ChatMessage("Error", errorMessage, false, ChatMessage.MessageType.ERROR);
-                synchronized (ChatSession.this) {
-                    mMessages.add(errorMsg);
-                    mIsLoading = false;
-                    notifyMessageAdded(errorMsg);
-                    notifyLoading(false);
-                }
-            }
-        });
+        ChatMessage errorMsg = new ChatMessage("Error", errorMessage, false, ChatMessage.MessageType.ERROR);
+        if (appendAndPersist(Collections.singletonList(errorMsg), ChatSessionRecord.Status.ERROR, null, false, null)) {
+            notifyMessageAdded(errorMsg);
+        }
     }
 
     private void notifyMessageAdded(final ChatMessage message) {
-        mMainHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                List<OnChatMessageListener> listeners;
-                synchronized (mListeners) {
-                    listeners = new ArrayList<>(mListeners);
-                }
-                for (OnChatMessageListener l : listeners) {
-                    try {
-                        l.onMessageAdded(message);
-                    } catch (Exception e) {
-                        LogViewerService.getInstance().e(TAG, "Error notifying message listener", e);
-                    }
+        mMainHandler.post(() -> {
+            List<OnChatMessageListener> listeners;
+            synchronized (mListeners) {
+                listeners = new ArrayList<>(mListeners);
+            }
+            for (OnChatMessageListener l : listeners) {
+                try {
+                    l.onMessageAdded(message);
+                } catch (Exception e) {
+                    LogViewerService.getInstance().e(TAG, "Error notifying message listener", e);
                 }
             }
         });
     }
 
     private void notifyLoading(final boolean isLoading) {
-        mMainHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                List<OnChatMessageListener> listeners;
-                synchronized (mListeners) {
-                    listeners = new ArrayList<>(mListeners);
-                }
-                for (OnChatMessageListener l : listeners) {
-                    try {
-                        l.onResponseLoading(isLoading);
-                    } catch (Exception e) {
-                        LogViewerService.getInstance().e(TAG, "Error notifying loading listener", e);
-                    }
+        mMainHandler.post(() -> {
+            List<OnChatMessageListener> listeners;
+            synchronized (mListeners) {
+                listeners = new ArrayList<>(mListeners);
+            }
+            for (OnChatMessageListener l : listeners) {
+                try {
+                    l.onResponseLoading(isLoading);
+                } catch (Exception e) {
+                    LogViewerService.getInstance().e(TAG, "Error notifying loading listener", e);
                 }
             }
         });

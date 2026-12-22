@@ -145,7 +145,7 @@ public class AiRouter {
                     sb.append(entry);
                 }
             }
-            new DatabaseHelper(context.getApplicationContext()).setSetting(SETTING_NATIVE_TOOLS_DOWNGRADED, sb.toString());
+            DatabaseHelper.getInstance(context).setSetting(SETTING_NATIVE_TOOLS_DOWNGRADED, sb.toString());
         }
         LogViewerService.getInstance().w(TAG, "Native tools rejected by " + providerName + " / " + modelName + "; using the text protocol for it from now on.");
     }
@@ -160,7 +160,7 @@ public class AiRouter {
 
     public void loadActiveState(Context context) {
         if (context == null) return;
-        DatabaseHelper dbHelper = new DatabaseHelper(context.getApplicationContext());
+        DatabaseHelper dbHelper = DatabaseHelper.getInstance(context);
         String activeProv = dbHelper.getSetting(SETTING_ACTIVE_PROVIDER);
         if (activeProv != null && !activeProv.trim().isEmpty()) {
             mActiveProviderName = activeProv.trim();
@@ -233,7 +233,7 @@ public class AiRouter {
         }
 
         if (context != null) {
-            DatabaseHelper dbHelper = new DatabaseHelper(context.getApplicationContext());
+            DatabaseHelper dbHelper = DatabaseHelper.getInstance(context);
             dbHelper.setSetting(SETTING_ACTIVE_PROVIDER, mActiveProviderName);
             if (modelName != null) {
                 dbHelper.setSetting(SETTING_ACTIVE_MODEL_PREFIX + mActiveProviderName, modelName.trim());
@@ -252,7 +252,7 @@ public class AiRouter {
             if (i > 0) sb.append(",");
             sb.append(models.get(i));
         }
-        DatabaseHelper dbHelper = new DatabaseHelper(context.getApplicationContext());
+        DatabaseHelper dbHelper = DatabaseHelper.getInstance(context);
         dbHelper.setSetting(SETTING_CACHED_MODELS_PREFIX + providerName, sb.toString());
         String capsState = provider != null ? provider.getModelCapabilitiesState() : null;
         if (capsState != null) {
@@ -262,7 +262,7 @@ public class AiRouter {
 
     public int getUsedTokens(Context context, String providerName) {
         if (context == null || providerName == null) return 0;
-        DatabaseHelper dbHelper = new DatabaseHelper(context.getApplicationContext());
+        DatabaseHelper dbHelper = DatabaseHelper.getInstance(context);
         String val = dbHelper.getSetting(SETTING_USED_TOKENS_PREFIX + providerName);
         if (val != null) {
             try {
@@ -275,13 +275,13 @@ public class AiRouter {
     public void addUsedTokens(Context context, String providerName, int count) {
         if (context == null || providerName == null || count <= 0) return;
         int current = getUsedTokens(context, providerName);
-        DatabaseHelper dbHelper = new DatabaseHelper(context.getApplicationContext());
+        DatabaseHelper dbHelper = DatabaseHelper.getInstance(context);
         dbHelper.setSetting(SETTING_USED_TOKENS_PREFIX + providerName, String.valueOf(current + count));
     }
 
     public int getTokenBudget(Context context, String providerName) {
         if (context == null || providerName == null) return DEFAULT_TOKEN_BUDGET;
-        DatabaseHelper dbHelper = new DatabaseHelper(context.getApplicationContext());
+        DatabaseHelper dbHelper = DatabaseHelper.getInstance(context);
         String val = dbHelper.getSetting(SETTING_BUDGET_TOKENS_PREFIX + providerName);
         if (val != null) {
             try {
@@ -293,7 +293,7 @@ public class AiRouter {
 
     public void setTokenBudget(Context context, String providerName, int budget) {
         if (context == null || providerName == null || budget <= 0) return;
-        DatabaseHelper dbHelper = new DatabaseHelper(context.getApplicationContext());
+        DatabaseHelper dbHelper = DatabaseHelper.getInstance(context);
         dbHelper.setSetting(SETTING_BUDGET_TOKENS_PREFIX + providerName, String.valueOf(budget));
     }
 
@@ -310,7 +310,7 @@ public class AiRouter {
         }
 
         final List<AiProvider> providers = getProviders();
-        final DatabaseHelper dbHelper = new DatabaseHelper(context.getApplicationContext());
+        final DatabaseHelper dbHelper = DatabaseHelper.getInstance(context);
         final int total = providers.size();
         final int[] counter = new int[]{0};
 
@@ -361,7 +361,7 @@ public class AiRouter {
 
     public String getActiveApiKey(Context context) {
         if (context == null) return null;
-        DatabaseHelper dbHelper = new DatabaseHelper(context.getApplicationContext());
+        DatabaseHelper dbHelper = DatabaseHelper.getInstance(context);
         String apiKey = dbHelper.getApiKey(mActiveProviderName);
         return apiKey;
     }

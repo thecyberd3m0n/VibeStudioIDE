@@ -115,6 +115,55 @@ public class NativeHistoryTest {
     }
 
     @Test
+    public void interjectedUserMessageDuringToolExecutionStaysOutsideToolGroup() {
+        List<ChatMessage> history = new ArrayList<>(Arrays.asList(
+                user("run tool"),
+                call("a1", "t1", "file_list_directory", "{\"path\":\"a\"}", null, null),
+                user("interjected note"),
+                result("a1", "t1", "file_list_directory", "actual output", false)));
+
+        List<NativeHistory.Item> items = NativeHistory.project(history, true, null);
+
+        assertEquals(4, items.size());
+        assertEquals(NativeHistory.Item.Kind.USER, items.get(0).kind);
+        assertEquals(NativeHistory.Item.Kind.ASSISTANT_CALLS, items.get(1).kind);
+        assertEquals("a1", items.get(1).calls.get(0).id);
+        assertEquals(NativeHistory.Item.Kind.TOOL_RESULT, items.get(2).kind);
+        assertEquals("actual output", items.get(2).text);
+        assertFalse(items.get(2).error);
+        assertEquals(NativeHistory.Item.Kind.USER, items.get(3).kind);
+        assertEquals("interjected note", items.get(3).text);
+    }
+
+    @Test
+    public void chatCompletionsKeepsInterjectedUserMessageOutsideParallelToolGroup() throws Exception {
+        List<ChatMessage> history = new ArrayList<>(Arrays.asList(
+                user("run tools"),
+                call("a1", "t1", "file_list_directory", "{\"path\":\"a\"}", null, null),
+                call("a2", "t1", "file_list_directory", "{\"path\":\"b\"}", null, null),
+                user("interjected during tool"),
+                result("a1", "t1", "file_list_directory", "one.txt", false),
+                result("a2", "t1", "file_list_directory", "two.txt", false)));
+
+        JSONObject payload = GithubCopilotAiProvider.buildChatCompletionsPayload(
+                "claude-sonnet-5.5", "SYS", history, someTools());
+        JSONArray messages = payload.getJSONArray("messages");
+
+        assertEquals("system", messages.getJSONObject(0).getString("role"));
+        assertEquals("user", messages.getJSONObject(1).getString("role"));
+        assertEquals("assistant", messages.getJSONObject(2).getString("role"));
+        assertEquals(2, messages.getJSONObject(2).getJSONArray("tool_calls").length());
+        assertEquals("tool", messages.getJSONObject(3).getString("role"));
+        assertEquals("a1", messages.getJSONObject(3).getString("tool_call_id"));
+        assertEquals("one.txt", messages.getJSONObject(3).getString("content"));
+        assertEquals("tool", messages.getJSONObject(4).getString("role"));
+        assertEquals("a2", messages.getJSONObject(4).getString("tool_call_id"));
+        assertEquals("two.txt", messages.getJSONObject(4).getString("content"));
+        assertEquals("user", messages.getJSONObject(5).getString("role"));
+        assertEquals("interjected during tool", messages.getJSONObject(5).getString("content"));
+    }
+
+    @Test
     public void callsWithoutStateOfTheRequiredKindStayText() {
         List<NativeHistory.Item> foreign = NativeHistory.project(parallelHistory("S", "S", "responses"), true, "gemini");
         List<NativeHistory.Item> none = NativeHistory.project(parallelHistory(null, null, null), true, "gemini");

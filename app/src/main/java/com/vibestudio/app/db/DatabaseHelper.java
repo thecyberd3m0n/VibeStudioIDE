@@ -1,120 +1,134 @@
 package com.vibestudio.app.db;
 
-import android.content.ContentValues;
 import android.content.Context;
-import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
-import android.database.sqlite.SQLiteOpenHelper;
 
-public class DatabaseHelper extends SQLiteOpenHelper {
+import com.j256.ormlite.android.apptools.OrmLiteSqliteOpenHelper;
+import com.j256.ormlite.dao.Dao;
+import com.j256.ormlite.support.ConnectionSource;
+import com.j256.ormlite.table.TableUtils;
+import com.vibestudio.app.service.LogViewerService;
 
-    private static final String DATABASE_NAME = "vibestudio.db";
-    private static final int DATABASE_VERSION = 2;
+import java.sql.SQLException;
 
-    public static final String TABLE_API_KEYS = "api_keys";
-    public static final String COLUMN_ID = "_id";
-    public static final String COLUMN_PROVIDER = "provider";
-    public static final String COLUMN_KEY_VALUE = "key_value";
+public class DatabaseHelper extends OrmLiteSqliteOpenHelper {
 
-    public static final String TABLE_SETTINGS = "settings";
-    public static final String COLUMN_SETTING_KEY = "setting_key";
-    public static final String COLUMN_SETTING_VALUE = "setting_value";
+    private static final String TAG = "DatabaseHelper";
+    public static final String DATABASE_NAME = "vibestudio.db";
+    public static final int DATABASE_VERSION = 3;
+
+    private static DatabaseHelper sInstance;
+    private static Context sAppContext;
+
+    public static synchronized DatabaseHelper getInstance(Context context) {
+        Context appCtx = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+        if (sInstance == null || sAppContext != appCtx) {
+            sInstance = new DatabaseHelper(appCtx);
+            sAppContext = appCtx;
+        }
+        return sInstance;
+    }
 
     public DatabaseHelper(Context context) {
         super(context, DATABASE_NAME, null, DATABASE_VERSION);
     }
 
     @Override
-    public void onCreate(SQLiteDatabase db) {
-        String createApiKeysTable = "CREATE TABLE " + TABLE_API_KEYS + " (" +
-                COLUMN_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, " +
-                COLUMN_PROVIDER + " TEXT UNIQUE NOT NULL, " +
-                COLUMN_KEY_VALUE + " TEXT NOT NULL" +
-                ");";
-
-        String createSettingsTable = "CREATE TABLE " + TABLE_SETTINGS + " (" +
-                COLUMN_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, " +
-                COLUMN_SETTING_KEY + " TEXT UNIQUE NOT NULL, " +
-                COLUMN_SETTING_VALUE + " TEXT NOT NULL" +
-                ");";
-
-        db.execSQL(createApiKeysTable);
-        db.execSQL(createSettingsTable);
+    public void onConfigure(SQLiteDatabase db) {
+        super.onConfigure(db);
+        db.enableWriteAheadLogging();
+        db.setForeignKeyConstraintsEnabled(true);
     }
 
     @Override
-    public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE_API_KEYS);
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE_SETTINGS);
-        onCreate(db);
+    public void onCreate(SQLiteDatabase db, ConnectionSource connectionSource) {
+        createAllTables(connectionSource);
+    }
+
+    @Override
+    public void onUpgrade(SQLiteDatabase db, ConnectionSource connectionSource, int oldVersion, int newVersion) {
+        createAllTables(connectionSource);
+    }
+
+    private static void createAllTables(ConnectionSource connectionSource) {
+        try {
+            for (Class<?> entity : DbEntities.ALL) {
+                TableUtils.createTableIfNotExists(connectionSource, entity);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to initialize database tables", e);
+        }
+    }
+
+    public <T, ID> Dao<T, ID> dao(Class<T> clazz) {
+        try {
+            return getDao(clazz);
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to obtain ORMLite DAO for " + clazz.getSimpleName(), e);
+        }
     }
 
     public void saveApiKey(String provider, String key) {
-        SQLiteDatabase db = this.getWritableDatabase();
-        ContentValues values = new ContentValues();
-        values.put(COLUMN_PROVIDER, provider);
-        values.put(COLUMN_KEY_VALUE, key);
-
-        int rows = db.update(TABLE_API_KEYS, values, COLUMN_PROVIDER + "=?", new String[]{provider});
-        if (rows == 0) {
-            db.insert(TABLE_API_KEYS, null, values);
+        if (provider == null || key == null) return;
+        try {
+            Dao<DbEntities.ApiKey, Long> apiKeys = getDao(DbEntities.ApiKey.class);
+            DbEntities.ApiKey existing = apiKeys.queryBuilder().where().eq("provider", provider).queryForFirst();
+            if (existing != null) {
+                existing.keyValue = key;
+                apiKeys.update(existing);
+            } else {
+                apiKeys.create(new DbEntities.ApiKey(provider, key));
+            }
+        } catch (SQLException e) {
+            LogViewerService.getInstance().e(TAG, "Failed to save API key for " + provider, e);
         }
-        db.close();
     }
 
     public String getApiKey(String provider) {
-        SQLiteDatabase db = this.getReadableDatabase();
-        Cursor cursor = db.query(TABLE_API_KEYS, new String[]{COLUMN_KEY_VALUE},
-                COLUMN_PROVIDER + "=?", new String[]{provider},
-                null, null, null);
-
-        String key = null;
-        if (cursor != null) {
-            if (cursor.moveToFirst()) {
-                key = cursor.getString(0);
-            }
-            cursor.close();
+        if (provider == null) return null;
+        try {
+            DbEntities.ApiKey row = getDao(DbEntities.ApiKey.class)
+                    .queryBuilder().where().eq("provider", provider).queryForFirst();
+            return row != null ? row.keyValue : null;
+        } catch (SQLException e) {
+            LogViewerService.getInstance().e(TAG, "Failed to read API key for " + provider, e);
+            return null;
         }
-        db.close();
-        return key;
     }
 
     public void setSetting(String key, String value) {
-        SQLiteDatabase db = this.getWritableDatabase();
-        ContentValues values = new ContentValues();
-        values.put(COLUMN_SETTING_KEY, key);
-        values.put(COLUMN_SETTING_VALUE, value);
-
-        int rows = db.update(TABLE_SETTINGS, values, COLUMN_SETTING_KEY + "=?", new String[]{key});
-        if (rows == 0) {
-            db.insert(TABLE_SETTINGS, null, values);
+        if (key == null || value == null) return;
+        try {
+            Dao<DbEntities.Setting, Long> settings = getDao(DbEntities.Setting.class);
+            DbEntities.Setting existing = settings.queryBuilder().where().eq("setting_key", key).queryForFirst();
+            if (existing != null) {
+                existing.value = value;
+                settings.update(existing);
+            } else {
+                settings.create(new DbEntities.Setting(key, value));
+            }
+        } catch (SQLException e) {
+            LogViewerService.getInstance().e(TAG, "Failed to save setting " + key, e);
         }
-        db.close();
     }
 
     public String getSetting(String key) {
-        SQLiteDatabase db = this.getReadableDatabase();
-        Cursor cursor = db.query(TABLE_SETTINGS, new String[]{COLUMN_SETTING_VALUE},
-                COLUMN_SETTING_KEY + "=?", new String[]{key},
-                null, null, null);
-
-        String val = null;
-        if (cursor != null) {
-            if (cursor.moveToFirst()) {
-                val = cursor.getString(0);
-            }
-            cursor.close();
+        if (key == null) return null;
+        try {
+            DbEntities.Setting row = getDao(DbEntities.Setting.class)
+                    .queryBuilder().where().eq("setting_key", key).queryForFirst();
+            return row != null ? row.value : null;
+        } catch (SQLException e) {
+            LogViewerService.getInstance().e(TAG, "Failed to read setting " + key, e);
+            return null;
         }
-        db.close();
-        return val;
     }
 
     public boolean isEnvInitialized() {
-        String initialized = getSetting("env_initialized");
-        return "true".equals(initialized);
+        return "true".equals(getSetting("env_initialized"));
     }
 
     public void setEnvInitialized(boolean initialized) {
-        setSetting("env_initialized", initialized ? "true" : "false");
+        setSetting("env_initialized", Boolean.toString(initialized));
     }
 }

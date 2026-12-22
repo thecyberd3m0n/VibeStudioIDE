@@ -39,4 +39,21 @@
         <attr name="vibeFooterLeft" format="string" />
         <attr name="vibeFooterRight" format="string" />
     </declare-styleable>
+
+    <declare-styleable name="StatusBadgeView">
+        <attr name="android:text" />
+        <attr name="vibeTone" format="enum">
+            <enum name="accent" value="0" />
+            <enum name="warn" value="1" />
+            <enum name="error" value="2" />
+            <enum name="neutral" value="3" />
+            <enum name="neutralPrimary" value="4" />
+            <enum name="muted" value="5" />
+        </attr>
+        <attr name="vibeBadgeSize" format="enum">
+            <enum name="compact" value="0" />
+            <enum name="regular" value="1" />
+            <enum name="large" value="2" />
+        </attr>
+    </declare-styleable>
 </resources>

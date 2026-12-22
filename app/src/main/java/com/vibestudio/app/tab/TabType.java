@@ -3,7 +3,7 @@ package com.vibestudio.app.tab;
 import androidx.fragment.app.Fragment;
 
 import com.vibestudio.app.fragments.BrowserFragment;
-import com.vibestudio.app.fragments.ChatFragment;
+import com.vibestudio.app.fragments.ChatSessionsFragment;
 import com.vibestudio.app.fragments.EditorFragment;
 import com.vibestudio.app.fragments.FilesFragment;
 import com.vibestudio.app.fragments.ImageViewerFragment;
@@ -14,7 +14,7 @@ import com.vibestudio.app.fragments.TerminalFragment;
 public enum TabType {
     LAUNCHER("Launcher", "📱", LauncherFragment.class, false),
     FILES("Files", "📁", FilesFragment.class, true),
-    CHAT("Assistant Chat", "💬", ChatFragment.class, false),
+    CHAT("Assistant Chat", "💬", ChatSessionsFragment.class, false),
     BROWSER("Browser", "🌐", BrowserFragment.class, false),
     TERMINAL("Terminal", "💻", TerminalFragment.class, false),
     EDITOR("Editor", "📝", EditorFragment.class, false),

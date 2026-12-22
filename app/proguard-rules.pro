@@ -8,3 +8,19 @@
 # when parsing skill/agent frontmatter (issue #46).
 -keep class org.yaml.snakeyaml.** { *; }
 -dontwarn org.yaml.snakeyaml.**
+
+# ORMLite reflects on @DatabaseTable entities, @DatabaseField fields, no-arg constructors, and enum constants.
+-keepattributes *Annotation*,Signature
+-keep class com.j256.ormlite.** { *; }
+-keepclassmembers class com.j256.ormlite.** { *; }
+-keep enum com.j256.ormlite.** { *; }
+-keep @com.j256.ormlite.table.DatabaseTable class * { *; }
+-keepclassmembers class * {
+    @com.j256.ormlite.field.DatabaseField *;
+    @com.j256.ormlite.field.ForeignCollectionField *;
+}
+-keep enum com.vibestudio.app.chat.history.ChatSessionRecord$Status { *; }
+-keep enum com.vibestudio.app.chat.model.ChatMessage$MessageType { *; }
+-keep enum com.vibestudio.app.chat.model.ChatAttachment$AttachmentType { *; }
+-keep enum com.vibestudio.app.chat.safety.WorkspaceChangesetTracker$ChangeType { *; }
+-dontwarn com.j256.ormlite.**
