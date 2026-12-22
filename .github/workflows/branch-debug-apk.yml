@@ -30,7 +30,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - uses: android-actions/setup-android@v4
         with:
@@ -39,6 +39,18 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: true
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDevDebugUnitTest -x fetchDebugRootfs --stacktrace
+
+      - name: Upload unit test report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report-${{ env.SLUG }}-${{ github.sha }}
+          path: app/build/reports/tests/testDevDebugUnitTest/
+          retention-days: 7
+          if-no-files-found: ignore
 
       # Same variant styling as build.sh for non-default app ids: orange icon + "Debug" label.
       # Applied to the CI checkout only (not committed).
