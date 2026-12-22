@@ -7,8 +7,7 @@ import com.vibestudio.app.R;
 import com.vibestudio.app.chat.session.ChatSession;
 import com.vibestudio.app.chat.session.ChatSessionManager;
 import com.vibestudio.app.files.model.FileEntry;
-import com.vibestudio.app.fragments.ChatFragment;
-import com.vibestudio.app.git.GitManager;
+import com.vibestudio.app.fragments.ChatSessionsFragment;
 import com.vibestudio.app.tab.TabManager;
 import com.vibestudio.app.tab.TabType;
 
@@ -32,10 +31,10 @@ public class OpenScopedChatAction implements FileAction {
         File dir = entry.getFile();
         String path = dir.getAbsolutePath();
 
-        ChatSession session = ChatSessionManager.getInstance().createSession(path);
+        ChatSession session = ChatSessionManager.getInstance().createSession(context, path);
         if (session != null) {
             String tabTitle = "Chat: " + dir.getName();
-            TabManager.getInstance().openTab(TabType.CHAT, tabTitle, ChatFragment.newInstance(session));
+            TabManager.getInstance().openTab(TabType.CHAT, tabTitle, ChatSessionsFragment.newInstanceWithSession(session));
         } else {
             Toast.makeText(context, "Failed to start scoped chat session", Toast.LENGTH_SHORT).show();
         }

@@ -61,9 +61,16 @@ public class WorkspaceChangesetTracker {
         }
     }
 
+    public interface Listener {
+        void onChangeRecorded(FileChangeRecord record);
+        void onChangeRemoved(String filePath);
+        void onCleared();
+    }
+
     private final Context mContext;
     private final Map<String, FileChangeRecord> mTrackedChanges = Collections.synchronizedMap(new LinkedHashMap<>());
     private final File mBackupDir;
+    private volatile Listener mListener;
 
     public WorkspaceChangesetTracker(Context context) {
         this(context, context != null ? context.getCacheDir() : null);
@@ -82,6 +89,36 @@ public class WorkspaceChangesetTracker {
         this(null, cacheDir);
     }
 
+    private WorkspaceChangesetTracker(Context context, File exactBackupDir, Listener listener) {
+        mContext = context != null ? context.getApplicationContext() : null;
+        mBackupDir = exactBackupDir != null ? exactBackupDir : new File(".");
+        mListener = listener;
+        if (!mBackupDir.exists()) {
+            mBackupDir.mkdirs();
+        }
+    }
+
+    /** Creates a tracker backed by a dedicated persistent directory and optional persistence listener. */
+    public static WorkspaceChangesetTracker forBackupDir(Context context, File exactBackupDir, Listener listener) {
+        return new WorkspaceChangesetTracker(context, exactBackupDir, listener);
+    }
+
+    public void setListener(Listener listener) {
+        this.mListener = listener;
+    }
+
+    /** Restores a previously persisted change record if its backup file still exists on disk. */
+    public void restoreRecord(FileChangeRecord record) {
+        if (record == null || record.getFilePath() == null || record.getFilePath().isEmpty()) return;
+        File backup = record.getBackupFile();
+        if (backup == null || !backup.exists()) {
+            Listener l = mListener;
+            if (l != null) l.onChangeRemoved(record.getFilePath());
+            return;
+        }
+        mTrackedChanges.put(record.getFilePath(), record);
+    }
+
     public boolean recordState(String rawPath, boolean isDelete) {
         String path = normalizePath(rawPath);
         if (path.isEmpty()) return false;
@@ -91,7 +128,10 @@ public class WorkspaceChangesetTracker {
             if (mTrackedChanges.containsKey(path)) return true;
             File emptyFile = createEmptyTempFile();
             if (emptyFile == null) return false;
-            mTrackedChanges.put(path, new FileChangeRecord(path, ChangeType.CREATED, emptyFile));
+            FileChangeRecord createdRecord = new FileChangeRecord(path, ChangeType.CREATED, emptyFile);
+            mTrackedChanges.put(path, createdRecord);
+            Listener l = mListener;
+            if (l != null) l.onChangeRecorded(createdRecord);
             return true;
         }
 
@@ -116,7 +156,10 @@ public class WorkspaceChangesetTracker {
         }
 
         ChangeType type = isDelete ? ChangeType.DELETED : ChangeType.MODIFIED;
-        mTrackedChanges.put(path, new FileChangeRecord(path, type, backup));
+        FileChangeRecord record = new FileChangeRecord(path, type, backup);
+        mTrackedChanges.put(path, record);
+        Listener l = mListener;
+        if (l != null) l.onChangeRecorded(record);
         return true;
     }
 
@@ -190,6 +233,8 @@ public class WorkspaceChangesetTracker {
                         backupFile.delete();
                     }
                     mTrackedChanges.remove(key);
+                    Listener l = mListener;
+                    if (l != null) l.onChangeRemoved(key);
                 }
             }
         }
@@ -230,6 +275,8 @@ public class WorkspaceChangesetTracker {
             }
             mTrackedChanges.remove(record.getFilePath());
         }
+        Listener l = mListener;
+        if (l != null) l.onChangeRemoved(record.getFilePath());
         return success;
     }
 
@@ -260,6 +307,8 @@ public class WorkspaceChangesetTracker {
             }
             mTrackedChanges.clear();
         }
+        Listener l = mListener;
+        if (l != null) l.onCleared();
     }
 
     private String normalizePath(String rawPath) {

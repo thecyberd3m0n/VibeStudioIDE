@@ -14,7 +14,7 @@ import com.vibestudio.app.R;
 import com.vibestudio.app.activity.MainActivity;
 import com.vibestudio.app.db.DatabaseHelper;
 import com.vibestudio.app.fragments.BrowserFragment;
-import com.vibestudio.app.fragments.ChatFragment;
+import com.vibestudio.app.fragments.ChatSessionsFragment;
 import com.vibestudio.app.fragments.SettingsFragment;
 import com.vibestudio.app.fragments.TerminalFragment;
 import com.vibestudio.app.tab.TabItem;
@@ -70,8 +70,8 @@ public class LauncherInstrumentationTest {
                 TabItem activeTab = TabManager.getInstance().getActiveTab();
                 Assert.assertNotNull("Active tab should exist after launching Assistant", activeTab);
                 Fragment currentFragment = activeTab.getFragment();
-                Assert.assertTrue("Active fragment should be instance of ChatFragment", currentFragment instanceof ChatFragment);
-                Assert.assertTrue("ChatFragment should be added and visible", currentFragment.isAdded() && !currentFragment.isHidden());
+                Assert.assertTrue("Active fragment should be instance of ChatSessionsFragment", currentFragment instanceof ChatSessionsFragment);
+                Assert.assertTrue("ChatSessionsFragment should be added and visible", currentFragment.isAdded() && !currentFragment.isHidden());
 
                 // Click launcher button to return to launcher
                 View btnLauncher = activity.findViewById(R.id.btn_launcher_container);

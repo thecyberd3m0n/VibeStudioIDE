@@ -34,6 +34,7 @@ import com.vibestudio.app.fragments.BrowserFragment;
 import com.vibestudio.app.chat.session.ChatSession;
 import com.vibestudio.app.chat.session.ChatSessionManager;
 import com.vibestudio.app.fragments.ChatFragment;
+import com.vibestudio.app.fragments.ChatSessionsFragment;
 import com.vibestudio.app.fragments.ConflictEditorFragment;
 import com.vibestudio.app.fragments.DiffEditorFragment;
 import com.vibestudio.app.fragments.EditorFragment;
@@ -132,6 +133,10 @@ public class MainActivity extends FragmentActivity implements TabManager.TabList
             public void handleOnBackPressed() {
                 TabItem activeTab = mTabManager.getActiveTab();
                 if (activeTab != null) {
+                    if (activeTab.getFragment() instanceof ChatSessionsFragment
+                            && ((ChatSessionsFragment) activeTab.getFragment()).navigateBack()) {
+                        return;
+                    }
                     List<TabItem> tabs = mTabManager.getTabs();
                     int index = tabs.indexOf(activeTab);
                     if (index > 0) {
@@ -273,9 +278,12 @@ public class MainActivity extends FragmentActivity implements TabManager.TabList
 
     private void refreshActiveChatChangeset() {
         for (TabItem tab : mTabManager.getTabs()) {
-            if (tab.getType() == TabType.CHAT && tab.getFragment() instanceof ChatFragment) {
-                ChatFragment cf = (ChatFragment) tab.getFragment();
-                cf.refreshChangeset();
+            if (tab.getType() != TabType.CHAT) continue;
+            Fragment frag = tab.getFragment();
+            if (frag instanceof ChatFragment) {
+                ((ChatFragment) frag).refreshChangeset();
+            } else if (frag instanceof ChatSessionsFragment) {
+                ((ChatSessionsFragment) frag).refreshActiveChangeset();
             }
         }
     }
@@ -424,6 +432,8 @@ public class MainActivity extends FragmentActivity implements TabManager.TabList
             if (cf.getChatSession() != null) {
                 ChatSessionManager.getInstance().closeSession(cf.getChatSession().getId());
             }
+        } else if (frag instanceof ChatSessionsFragment) {
+            ((ChatSessionsFragment) frag).closeActiveSession();
         } else if (frag instanceof BrowserFragment) {
             BrowserManager.getInstance().closeWebView(((BrowserFragment) frag).getWebView());
         }

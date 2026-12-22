@@ -20,14 +20,17 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 public class McpClientManager {
 
@@ -70,6 +73,7 @@ public class McpClientManager {
     private final Set<String> mLoadedSkills = ConcurrentHashMap.newKeySet();
     private final Map<String, JSONObject> mCachedSchemas = new ConcurrentHashMap<>();
     private String mWorkspacePath;
+    private volatile Consumer<Set<String>> mOnSkillLoadedListener;
 
     public McpClientManager() {
         registerServer(new FileMcpServer());
@@ -199,9 +203,32 @@ public class McpClientManager {
         return getServerInfos();
     }
 
+    public void setOnSkillLoadedListener(Consumer<Set<String>> listener) {
+        this.mOnSkillLoadedListener = listener;
+    }
+
+    public Set<String> getLoadedSkills() {
+        return Collections.unmodifiableSet(new LinkedHashSet<>(mLoadedSkills));
+    }
+
+    /** Restores previously loaded skills from persisted history without firing the change listener. */
+    public void restoreLoadedSkills(Collection<String> skills) {
+        if (skills == null) return;
+        for (String skill : skills) {
+            if (skill != null && !skill.trim().isEmpty()) {
+                mLoadedSkills.add(skill.toLowerCase().trim());
+            }
+        }
+    }
+
     public void markSkillLoaded(String skillName) {
         if (skillName != null && !skillName.trim().isEmpty()) {
-            mLoadedSkills.add(skillName.toLowerCase().trim());
+            if (mLoadedSkills.add(skillName.toLowerCase().trim())) {
+                Consumer<Set<String>> listener = mOnSkillLoadedListener;
+                if (listener != null) {
+                    listener.accept(getLoadedSkills());
+                }
+            }
         }
     }
 
