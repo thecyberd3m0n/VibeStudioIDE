@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.14]
+### Added
+- **Persistent Chat History & Sessions List**: Added SQLite-backed chat session persistence (`ChatHistoryStore`, `ChatSessionRecord`) and a new `ChatSessionsFragment` view to browse, create, resume, open in a new tab, and delete past chat sessions, restoring messages, loaded MCP skills, and workspace changesets across restarts.
+- **Reusable `StatusBadgeView` Component**: Modularized status pills into a shared `StatusBadgeView` widget used across Chat, Chat Sessions, Models, Onboarding, and Migration screens.
+- **Chat History & Sessions Unit Tests**: Added JVM/Robolectric unit tests for `ChatHistoryStore`, `ChatSessionsFragment`, and `NativeHistory`.
+
+### Changed
+- **ORMLite Database Layer**: Migrated `DatabaseHelper` and chat history entities to ORMLite (`ormlite-android:6.1`) with singleton database access and ProGuard/R8 keep rules.
+
+### Fixed
+- **Native Tool-Call Turn Grouping**: Fixed `NativeHistory` tool-call grouping when non-tool messages appear alongside linked tool calls within the same turn.
+
 ## [0.4.13]
 ### Added
 - **Unit Tests in CI & Installer Verification**: Added JVM/Robolectric unit test gating to feature branches and PRs (`ci.yml`, `branch-debug-apk.yml`), along with `EnvironmentInstaller` unit and end-to-end instrumentation tests and an Android Studio `unitTest` run configuration.
