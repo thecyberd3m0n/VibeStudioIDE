@@ -24,3 +24,10 @@
 -keep enum com.vibestudio.app.chat.model.ChatAttachment$AttachmentType { *; }
 -keep enum com.vibestudio.app.chat.safety.WorkspaceChangesetTracker$ChangeType { *; }
 -dontwarn com.j256.ormlite.**
+
+# Gson reflects on @SerializedName / @Expose fields and no-arg constructors (backup manifest & chat export).
+-keepclassmembers,allowobfuscation class * {
+    @com.google.gson.annotations.SerializedName <fields>;
+}
+-keep class com.vibestudio.app.db.entities.ChatBackupPayload { *; }
+-keep class com.vibestudio.app.backup.UserDataBackupManager$BackupManifest { *; }

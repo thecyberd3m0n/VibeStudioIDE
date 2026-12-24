@@ -256,18 +256,18 @@ public class ChatHistoryStoreTest {
                 new WorkspaceChangesetTracker.FileChangeRecord("/tmp/a.txt", WorkspaceChangesetTracker.ChangeType.MODIFIED, backupFile));
 
         assertTrue(mStore.saveSessionWithInitialState(rec, Collections.singletonList(msg), perms, changes));
-        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatMessageRow.class).queryForEq("session_id", sessionId).size());
-        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatAttachmentRow.class).queryForEq("session_id", sessionId).size());
-        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatPermissionRow.class).queryForEq("session_id", sessionId).size());
-        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatChangesetRow.class).queryForEq("session_id", sessionId).size());
+        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.entities.ChatMessageRow.class).queryForEq("session_id", sessionId).size());
+        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.entities.ChatAttachmentRow.class).queryForEq("session_id", sessionId).size());
+        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.entities.ChatPermissionRow.class).queryForEq("session_id", sessionId).size());
+        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.entities.ChatChangesetRow.class).queryForEq("session_id", sessionId).size());
 
         mStore.deleteSession(sessionId);
 
         assertFalse(mStore.sessionExists(sessionId));
-        assertTrue(mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatMessageRow.class).queryForEq("session_id", sessionId).isEmpty());
-        assertTrue(mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatAttachmentRow.class).queryForEq("session_id", sessionId).isEmpty());
-        assertTrue(mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatPermissionRow.class).queryForEq("session_id", sessionId).isEmpty());
-        assertTrue(mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatChangesetRow.class).queryForEq("session_id", sessionId).isEmpty());
+        assertTrue(mDbHelper.dao(com.vibestudio.app.db.entities.ChatMessageRow.class).queryForEq("session_id", sessionId).isEmpty());
+        assertTrue(mDbHelper.dao(com.vibestudio.app.db.entities.ChatAttachmentRow.class).queryForEq("session_id", sessionId).isEmpty());
+        assertTrue(mDbHelper.dao(com.vibestudio.app.db.entities.ChatPermissionRow.class).queryForEq("session_id", sessionId).isEmpty());
+        assertTrue(mDbHelper.dao(com.vibestudio.app.db.entities.ChatChangesetRow.class).queryForEq("session_id", sessionId).isEmpty());
     }
 
     @Test
@@ -554,7 +554,7 @@ public class ChatHistoryStoreTest {
         assertEquals("Failed append must not commit message row", 1, loaded.getMessages().size());
         assertEquals("Initial", loaded.getMessages().get(0).getText());
         assertTrue("Failed append must not commit orphan attachment metadata",
-                mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatAttachmentRow.class)
+                mDbHelper.dao(com.vibestudio.app.db.entities.ChatAttachmentRow.class)
                         .queryForEq("session_id", sessionId).isEmpty());
         assertTrue(blocker.delete());
     }
@@ -738,6 +738,33 @@ public class ChatHistoryStoreTest {
         assertEquals(4, msgs.size());
         assertEquals("call_mid_1", msgs.get(3).getCallId());
         assertEquals(ChatSession.INTERRUPTED_TOOL_RESULT_TEXT, msgs.get(3).getText());
+    }
+
+    @Test
+    public void importChatsPayloadDoesNotEvictExistingSessionsAtRetentionCap() throws Exception {
+        ChatHistoryStore cappedStore = new ChatHistoryStore(mContext, mDbHelper, 2);
+        long baseTime = 1_000_000L;
+        for (int i = 1; i <= 2; i++) {
+            ChatSessionRecord rec = new ChatSessionRecord(
+                    "existing-" + i, "Existing " + i, null, null, Collections.emptyList(),
+                    null, null, null, ChatSessionRecord.Status.IDLE, baseTime + i, baseTime + i);
+            assertTrue(cappedStore.saveSessionWithInitialState(rec, Collections.emptyList(), null, null));
+        }
+
+        com.vibestudio.app.db.entities.ChatSessionRow importedRow = new com.vibestudio.app.db.entities.ChatSessionRow();
+        importedRow.id = "imported-newer";
+        importedRow.title = "Imported";
+        importedRow.createdAt = baseTime + 100;
+        importedRow.updatedAt = baseTime + 100;
+        com.vibestudio.app.db.entities.ChatBackupPayload payload =
+                new com.vibestudio.app.db.entities.ChatBackupPayload(1, Collections.singletonList(importedRow));
+
+        List<String> imported = cappedStore.importChatsPayload(payload, null, null);
+        assertEquals(Collections.singletonList("imported-newer"), imported);
+        assertEquals("Restore must preserve all non-conflicting existing sessions", 3, cappedStore.listSessions().size());
+        assertTrue(cappedStore.sessionExists("existing-1"));
+        assertTrue(cappedStore.sessionExists("existing-2"));
+        assertTrue(cappedStore.sessionExists("imported-newer"));
     }
 
     private static void waitUntilIdle(ChatSession session) throws InterruptedException {

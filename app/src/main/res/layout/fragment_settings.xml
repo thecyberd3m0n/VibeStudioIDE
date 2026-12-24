@@ -30,13 +30,15 @@
                 android:layout_weight="1"
                 android:background="@drawable/bg_model_row_selected"
                 android:clickable="true"
+                android:ellipsize="end"
                 android:focusable="true"
                 android:fontFamily="@font/poppins_semibold"
                 android:gravity="center"
                 android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="@string/settings_tab_models"
                 android:textColor="@color/vibe_accent_teal"
-                android:textSize="12.5sp" />
+                android:textSize="11.5sp" />
 
             <TextView
                 android:id="@+id/btn_settings_logs"
@@ -44,13 +46,15 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:clickable="true"
+                android:ellipsize="end"
                 android:focusable="true"
                 android:fontFamily="@font/poppins_semibold"
                 android:gravity="center"
                 android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="@string/settings_tab_logs"
                 android:textColor="@color/vibe_text_muted"
-                android:textSize="12.5sp" />
+                android:textSize="11.5sp" />
 
             <TextView
                 android:id="@+id/btn_settings_git"
@@ -58,13 +62,31 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:clickable="true"
+                android:ellipsize="end"
                 android:focusable="true"
                 android:fontFamily="@font/poppins_semibold"
                 android:gravity="center"
                 android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="@string/settings_tab_git"
                 android:textColor="@color/vibe_text_muted"
-                android:textSize="12.5sp" />
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/btn_settings_backup"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:ellipsize="end"
+                android:focusable="true"
+                android:fontFamily="@font/poppins_semibold"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="@string/settings_tab_backup"
+                android:textColor="@color/vibe_text_muted"
+                android:textSize="11.5sp" />
 
             <TextView
                 android:id="@+id/btn_settings_about"
@@ -72,13 +94,15 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:clickable="true"
+                android:ellipsize="end"
                 android:focusable="true"
                 android:fontFamily="@font/poppins_semibold"
                 android:gravity="center"
                 android:includeFontPadding="false"
+                android:maxLines="1"
                 android:text="@string/settings_tab_about"
                 android:textColor="@color/vibe_text_muted"
-                android:textSize="12.5sp" />
+                android:textSize="11.5sp" />
         </LinearLayout>
     </LinearLayout>
 

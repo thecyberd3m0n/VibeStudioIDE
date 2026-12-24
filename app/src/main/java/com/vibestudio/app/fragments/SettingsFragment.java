@@ -15,9 +15,16 @@ import com.vibestudio.app.R;
 
 public class SettingsFragment extends Fragment {
 
+    public static final int TAB_MODELS = 0;
+    public static final int TAB_LOGS = 1;
+    public static final int TAB_GIT = 2;
+    public static final int TAB_BACKUP = 3;
+    public static final int TAB_ABOUT = 4;
+
     private TextView mBtnModels;
     private TextView mBtnLogs;
     private TextView mBtnGit;
+    private TextView mBtnBackup;
     private TextView mBtnAbout;
 
     /** Sub-tab to show the next time Settings is created (set by Home shortcuts). */
@@ -31,15 +38,17 @@ public class SettingsFragment extends Fragment {
         mBtnModels = view.findViewById(R.id.btn_settings_models);
         mBtnLogs = view.findViewById(R.id.btn_settings_logs);
         mBtnGit = view.findViewById(R.id.btn_settings_git);
+        mBtnBackup = view.findViewById(R.id.btn_settings_backup);
         mBtnAbout = view.findViewById(R.id.btn_settings_about);
 
-        if (mBtnModels != null) mBtnModels.setOnClickListener(v -> switchSubTab(0));
-        if (mBtnLogs != null) mBtnLogs.setOnClickListener(v -> switchSubTab(1));
-        if (mBtnGit != null) mBtnGit.setOnClickListener(v -> switchSubTab(2));
-        if (mBtnAbout != null) mBtnAbout.setOnClickListener(v -> switchSubTab(3));
+        if (mBtnModels != null) mBtnModels.setOnClickListener(v -> switchSubTab(TAB_MODELS));
+        if (mBtnLogs != null) mBtnLogs.setOnClickListener(v -> switchSubTab(TAB_LOGS));
+        if (mBtnGit != null) mBtnGit.setOnClickListener(v -> switchSubTab(TAB_GIT));
+        if (mBtnBackup != null) mBtnBackup.setOnClickListener(v -> switchSubTab(TAB_BACKUP));
+        if (mBtnAbout != null) mBtnAbout.setOnClickListener(v -> switchSubTab(TAB_ABOUT));
 
         if (savedInstanceState == null) {
-            int start = sPendingSubTab >= 0 ? sPendingSubTab : 0;
+            int start = sPendingSubTab >= 0 ? sPendingSubTab : TAB_MODELS;
             sPendingSubTab = -1;
             switchSubTab(start);
         }
@@ -52,19 +61,23 @@ public class SettingsFragment extends Fragment {
         resetTabStyles();
 
         switch (index) {
-            case 0:
+            case TAB_MODELS:
                 selectedFragment = new ModelsFragment();
                 setTabActive(mBtnModels);
                 break;
-            case 1:
+            case TAB_LOGS:
                 selectedFragment = new LogViewerFragment();
                 setTabActive(mBtnLogs);
                 break;
-            case 3:
+            case TAB_BACKUP:
+                selectedFragment = new BackupSettingsFragment();
+                setTabActive(mBtnBackup);
+                break;
+            case TAB_ABOUT:
                 selectedFragment = new AboutFragment();
                 setTabActive(mBtnAbout);
                 break;
-            case 2:
+            case TAB_GIT:
             default:
                 selectedFragment = new GitSettingsFragment();
                 setTabActive(mBtnGit);
@@ -80,7 +93,7 @@ public class SettingsFragment extends Fragment {
     private void resetTabStyles() {
         int inactiveText = requireContext().getColor(R.color.vibe_text_muted);
 
-        TextView[] tabs = {mBtnModels, mBtnLogs, mBtnGit, mBtnAbout};
+        TextView[] tabs = {mBtnModels, mBtnLogs, mBtnGit, mBtnBackup, mBtnAbout};
         for (TextView tab : tabs) {
             if (tab != null) {
                 tab.setBackgroundColor(Color.TRANSPARENT);
