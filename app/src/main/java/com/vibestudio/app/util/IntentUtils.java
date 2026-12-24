@@ -11,7 +11,9 @@ public class IntentUtils {
     public static boolean isShareOrViewIntent(Intent intent) {
         if (intent == null) return false;
         String action = intent.getAction();
-        return Intent.ACTION_SEND.equals(action) || Intent.ACTION_VIEW.equals(action);
+        return Intent.ACTION_SEND.equals(action)
+                || Intent.ACTION_SEND_MULTIPLE.equals(action)
+                || Intent.ACTION_VIEW.equals(action);
     }
 
     public static String extractUrlFromIntent(Intent intent) {
