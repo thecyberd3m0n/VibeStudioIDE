@@ -709,28 +709,26 @@ public class UserDataBackupManager {
 
     private static long writeTarFileEntry(OutputStream out, String name, File file,
                                           int mode, long mtimeSec) throws IOException {
-        long size = file.length();
-        writeTarHeaderWithPax(out, name, size, mode, mtimeSec, (byte) '0', "");
-        long written = 0L;
-        byte[] buf = new byte[IO_BUFFER_SIZE];
         try (FileInputStream fis = new FileInputStream(file)) {
+            long size = fis.getChannel().size();
+            writeTarHeaderWithPax(out, name, size, mode, mtimeSec, (byte) '0', "");
+            long written = 0L;
+            byte[] buf = new byte[IO_BUFFER_SIZE];
             while (written < size) {
                 int toRead = (int) Math.min(buf.length, size - written);
                 int n = fis.read(buf, 0, toRead);
-                if (n < 0) break;
+                if (n < 0) {
+                    throw new IOException("Source file changed (shrank) while archiving: " + name);
+                }
                 out.write(buf, 0, n);
                 written += n;
             }
+            if (fis.read() != -1) {
+                throw new IOException("Source file changed (grew) while archiving: " + name);
+            }
+            writeTarPadding(out, size);
+            return size;
         }
-        // If file shrank during read, pad remaining declared bytes with zeros to preserve tar framing.
-        while (written < size) {
-            int padChunk = (int) Math.min(buf.length, size - written);
-            Arrays.fill(buf, 0, padChunk, (byte) 0);
-            out.write(buf, 0, padChunk);
-            written += padChunk;
-        }
-        writeTarPadding(out, size);
-        return size;
     }
 
     private static void writeTarDirectoryEntry(OutputStream out, String name, int mode, long mtimeSec) throws IOException {

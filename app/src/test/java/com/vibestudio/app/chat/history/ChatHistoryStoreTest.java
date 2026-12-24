@@ -740,6 +740,33 @@ public class ChatHistoryStoreTest {
         assertEquals(ChatSession.INTERRUPTED_TOOL_RESULT_TEXT, msgs.get(3).getText());
     }
 
+    @Test
+    public void importChatsPayloadDoesNotEvictExistingSessionsAtRetentionCap() throws Exception {
+        ChatHistoryStore cappedStore = new ChatHistoryStore(mContext, mDbHelper, 2);
+        long baseTime = 1_000_000L;
+        for (int i = 1; i <= 2; i++) {
+            ChatSessionRecord rec = new ChatSessionRecord(
+                    "existing-" + i, "Existing " + i, null, null, Collections.emptyList(),
+                    null, null, null, ChatSessionRecord.Status.IDLE, baseTime + i, baseTime + i);
+            assertTrue(cappedStore.saveSessionWithInitialState(rec, Collections.emptyList(), null, null));
+        }
+
+        com.vibestudio.app.db.entities.ChatSessionRow importedRow = new com.vibestudio.app.db.entities.ChatSessionRow();
+        importedRow.id = "imported-newer";
+        importedRow.title = "Imported";
+        importedRow.createdAt = baseTime + 100;
+        importedRow.updatedAt = baseTime + 100;
+        com.vibestudio.app.db.entities.ChatBackupPayload payload =
+                new com.vibestudio.app.db.entities.ChatBackupPayload(1, Collections.singletonList(importedRow));
+
+        List<String> imported = cappedStore.importChatsPayload(payload, null, null);
+        assertEquals(Collections.singletonList("imported-newer"), imported);
+        assertEquals("Restore must preserve all non-conflicting existing sessions", 3, cappedStore.listSessions().size());
+        assertTrue(cappedStore.sessionExists("existing-1"));
+        assertTrue(cappedStore.sessionExists("existing-2"));
+        assertTrue(cappedStore.sessionExists("imported-newer"));
+    }
+
     private static void waitUntilIdle(ChatSession session) throws InterruptedException {
         long deadline = System.currentTimeMillis() + 5000;
         while (session.isLoading() && System.currentTimeMillis() < deadline) {

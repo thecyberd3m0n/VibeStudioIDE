@@ -482,7 +482,8 @@ public class ChatHistoryStore {
             for (ChatSessionRow sRow : payload.sessions) {
                 if (sRow == null || sRow.id == null) continue;
                 String sessionId = sRow.id.trim();
-                if (sessionId.isEmpty() || sessionId.contains("/") || sessionId.contains("\\") || sessionId.contains("..")) {
+                if (sessionId.isEmpty() || ".".equals(sessionId) || sessionId.contains("..")
+                        || sessionId.contains("/") || sessionId.contains("\\") || sessionId.indexOf('\0') >= 0) {
                     continue;
                 }
 
@@ -537,11 +538,7 @@ public class ChatHistoryStore {
                                         if (!stagedFile.isFile() || !stagedFile.getCanonicalPath().startsWith(stagedCanon + File.separator)) {
                                             continue;
                                         }
-                                        String attId = aRow.id != null ? aRow.id.trim() : "";
-                                        if (attId.isEmpty() || attId.contains("/") || attId.contains("\\") || attId.contains("..")
-                                                || mAttachmentDao.idExists(attId)) {
-                                            attId = UUID.randomUUID().toString();
-                                        }
+                                        String attId = UUID.randomUUID().toString();
                                         String destRel = sessionId + "/" + attId + ".bin";
                                         File destFile = resolveAttachmentFile(destRel);
                                         if (destFile == null) continue;
@@ -590,17 +587,6 @@ public class ChatHistoryStore {
                     deleteFiles(writtenFiles);
                     throw e;
                 }
-            }
-
-            List<String> evicted = TransactionManager.callInTransaction(mDbHelper.getConnectionSource(), () -> {
-                List<String> ids = findEvictedSessionIdsLocked(null, null);
-                if (!ids.isEmpty()) {
-                    mSessionDao.deleteIds(ids);
-                }
-                return ids;
-            });
-            for (String evictedId : evicted) {
-                deleteSessionFiles(evictedId);
             }
         }
         return importedIds;

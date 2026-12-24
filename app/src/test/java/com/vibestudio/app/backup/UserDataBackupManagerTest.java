@@ -321,6 +321,58 @@ public class UserDataBackupManagerTest {
         assertEquals(ChatAttachment.AttachmentType.FILE, loaded.getMessages().get(0).getAttachments().get(0).getType());
     }
 
+    @Test
+    public void importRejectsDotSessionIdWithoutDeletingOtherAttachmentsAndReimportUsesFreshAttachmentIds() throws Exception {
+        long now = System.currentTimeMillis();
+        byte[] origBytes = "keep-this-attachment".getBytes(StandardCharsets.UTF_8);
+        ChatAttachment att = new ChatAttachment(
+                "keep.txt", "text/plain",
+                Base64.encodeToString(origBytes, Base64.NO_WRAP),
+                ChatAttachment.AttachmentType.FILE, null);
+        ChatSessionRecord existing = new ChatSessionRecord(
+                "sess-existing", "Existing", mTargetHome.getAbsolutePath(), null,
+                Collections.emptyList(), null, null, null, ChatSessionRecord.Status.IDLE, now, now);
+        assertTrue(mChatStore.saveSessionWithInitialState(
+                existing,
+                Collections.singletonList(new ChatMessage("User", "hi", true, Collections.singletonList(att))),
+                Collections.emptyList(), Collections.emptyList()));
+
+        String origAttId = mDbHelper.dao(com.vibestudio.app.db.entities.ChatAttachmentRow.class)
+                .queryForEq("session_id", "sess-existing").get(0).id;
+
+        // 1. Crafted "." session ID must be rejected without touching existing sessions' attachments.
+        String dotJson = "{\"version\":1,\"sessions\":[{\"id\":\".\",\"title\":\"Evil\",\"created_at\":1,\"updated_at\":1}]}";
+        ByteArrayOutputStream dotArchive = new ByteArrayOutputStream();
+        try (GZIPOutputStream gz = new GZIPOutputStream(dotArchive)) {
+            writeRawTarFile(gz, "chats/sessions.json", dotJson.getBytes(StandardCharsets.UTF_8));
+            gz.write(new byte[1024]);
+        }
+        UserDataBackupManager manager = new UserDataBackupManager(mContext, mTargetHome, mChatStore, mStagingRoot);
+        UserDataBackupManager.OperationResult dotRes = manager.importBackup(
+                new ByteArrayInputStream(dotArchive.toByteArray()),
+                new UserDataBackupManager.RestoreOptions(false, true),
+                null);
+        assertEquals(0, dotRes.chatSessionsProcessed);
+        ChatSessionRecord.LoadedSession stillIntact = mChatStore.loadSession("sess-existing");
+        assertNotNull(stillIntact);
+        assertEquals(1, stillIntact.getMessages().get(0).getAttachments().size());
+
+        // 2. Re-importing the exported session allocates a fresh attachment ID so rollback cannot delete originals.
+        ByteArrayOutputStream exported = new ByteArrayOutputStream();
+        manager.exportBackup(exported, new UserDataBackupManager.BackupOptions(false, true), null);
+        manager.importBackup(
+                new ByteArrayInputStream(exported.toByteArray()),
+                new UserDataBackupManager.RestoreOptions(false, true),
+                null);
+        String newAttId = mDbHelper.dao(com.vibestudio.app.db.entities.ChatAttachmentRow.class)
+                .queryForEq("session_id", "sess-existing").get(0).id;
+        assertFalse("Re-import must allocate a fresh attachment storage ID", origAttId.equals(newAttId));
+        ChatSessionRecord.LoadedSession reloaded = mChatStore.loadSession("sess-existing");
+        assertNotNull(reloaded);
+        assertArrayEquals(origBytes, Base64.decode(
+                reloaded.getMessages().get(0).getAttachments().get(0).getBase64Data(), Base64.DEFAULT));
+    }
+
     private static File writeFile(File file, String content) throws IOException {
         File parent = file.getParentFile();
         if (parent != null && !parent.exists()) assertTrue(parent.mkdirs());
