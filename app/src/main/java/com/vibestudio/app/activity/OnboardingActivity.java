@@ -141,10 +141,13 @@ public class OnboardingActivity extends Activity {
 
 
             if (isShareOrView) {
-                Toast.makeText(this, R.string.onboarding_browser_not_ready, Toast.LENGTH_SHORT).show();
+                setIntent(new Intent(Intent.ACTION_MAIN));
             }
 
             setContentView(R.layout.activity_onboarding);
+            if (isShareOrView) {
+                showLinuxNotInstalledError();
+            }
 
             Window window = getWindow();
             if (window != null) {
@@ -612,14 +615,25 @@ public class OnboardingActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        setIntent(intent);
         if (IntentUtils.isShareOrViewIntent(intent)) {
-            if (mDbHelper != null && mDbHelper.isEnvInitialized()) {
+            if (mDbHelper != null && mDbHelper.isEnvInitialized()
+                    && new File(getFilesDir(), "debian-fs/usr/bin/bash").exists()) {
+                setIntent(intent);
                 navigateToMain(intent);
             } else {
-                Toast.makeText(this, R.string.onboarding_browser_not_ready, Toast.LENGTH_SHORT).show();
+                showLinuxNotInstalledError();
             }
+            return;
         }
+        setIntent(intent);
+    }
+
+    private void showLinuxNotInstalledError() {
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(R.string.onboarding_linux_not_installed_title)
+                .setMessage(R.string.onboarding_linux_not_installed_message)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
     }
 
     private void navigateToMain() {
@@ -630,19 +644,11 @@ public class OnboardingActivity extends Activity {
         if (mDbHelper != null) {
             mDbHelper.setEnvInitialized(true);
         }
-        Intent intent = new Intent(OnboardingActivity.this, MainActivity.class);
-        if (originalIntent != null) {
-            if (originalIntent.getAction() != null) {
-                intent.setAction(originalIntent.getAction());
-            }
-            if (originalIntent.getData() != null) {
-                intent.setData(originalIntent.getData());
-            }
-            if (originalIntent.getExtras() != null) {
-                intent.putExtras(originalIntent.getExtras());
-            }
-        }
-        intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        Intent intent = (originalIntent != null ? new Intent(originalIntent) : new Intent())
+                .setClass(OnboardingActivity.this, MainActivity.class);
+        intent.setFlags((intent.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         startActivity(intent);
         finish();
     }

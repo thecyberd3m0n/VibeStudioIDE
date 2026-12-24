@@ -50,7 +50,8 @@
     <string name="onboarding_btn_retry">Retry</string>
 
     <!-- Onboarding: Status & Install -->
-    <string name="onboarding_browser_not_ready">VibeStudio Browser is not ready</string>
+    <string name="onboarding_linux_not_installed_title">Error</string>
+    <string name="onboarding_linux_not_installed_message">Linux environment needs to be installed first.</string>
     <string name="onboarding_env_installed">Debian Linux environment installed!</string>
     <string name="onboarding_install_error">Installation error: %1$s</string>
 
