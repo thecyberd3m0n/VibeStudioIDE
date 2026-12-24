@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.15]
+### Added
+- **User Data Backup & Import**: Added export and import of Debian `/home/dev` files and chat history (including attachments) as standard `.tar.gz` archives via Android SAF in Settings (`UserDataBackupManager`, `BackupSettingsFragment`), while excluding `~/.ssh`, API keys, and app settings and guarding against path traversal and symlink escapes.
+
+### Fixed
+- **File Sharing to VibeStudio**: Removed duplicate `ACTION_SEND`/`ACTION_SEND_MULTIPLE` intent filters from `MainActivity` so only a single VibeStudio share target appears, switched `MainActivity` to `singleTask` with sanitized forwarded intent flags (preserving `FLAG_GRANT_READ_URI_PERMISSION`) so sharing into a running app opens `FilesFragment` with the destination selector instead of an empty duplicate task, and displayed an error dialog while ignoring share/view intents if the Linux environment is not installed yet.
+
 ## [0.4.14]
 ### Added
 - **Persistent Chat History & Sessions List**: Added SQLite-backed chat session persistence (`ChatHistoryStore`, `ChatSessionRecord`) and a new `ChatSessionsFragment` view to browse, create, resume, open in a new tab, and delete past chat sessions, restoring messages, loaded MCP skills, and workspace changesets across restarts.
