@@ -256,18 +256,18 @@ public class ChatHistoryStoreTest {
                 new WorkspaceChangesetTracker.FileChangeRecord("/tmp/a.txt", WorkspaceChangesetTracker.ChangeType.MODIFIED, backupFile));
 
         assertTrue(mStore.saveSessionWithInitialState(rec, Collections.singletonList(msg), perms, changes));
-        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatMessageRow.class).queryForEq("session_id", sessionId).size());
-        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatAttachmentRow.class).queryForEq("session_id", sessionId).size());
-        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatPermissionRow.class).queryForEq("session_id", sessionId).size());
-        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatChangesetRow.class).queryForEq("session_id", sessionId).size());
+        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.entities.ChatMessageRow.class).queryForEq("session_id", sessionId).size());
+        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.entities.ChatAttachmentRow.class).queryForEq("session_id", sessionId).size());
+        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.entities.ChatPermissionRow.class).queryForEq("session_id", sessionId).size());
+        assertEquals(1, mDbHelper.dao(com.vibestudio.app.db.entities.ChatChangesetRow.class).queryForEq("session_id", sessionId).size());
 
         mStore.deleteSession(sessionId);
 
         assertFalse(mStore.sessionExists(sessionId));
-        assertTrue(mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatMessageRow.class).queryForEq("session_id", sessionId).isEmpty());
-        assertTrue(mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatAttachmentRow.class).queryForEq("session_id", sessionId).isEmpty());
-        assertTrue(mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatPermissionRow.class).queryForEq("session_id", sessionId).isEmpty());
-        assertTrue(mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatChangesetRow.class).queryForEq("session_id", sessionId).isEmpty());
+        assertTrue(mDbHelper.dao(com.vibestudio.app.db.entities.ChatMessageRow.class).queryForEq("session_id", sessionId).isEmpty());
+        assertTrue(mDbHelper.dao(com.vibestudio.app.db.entities.ChatAttachmentRow.class).queryForEq("session_id", sessionId).isEmpty());
+        assertTrue(mDbHelper.dao(com.vibestudio.app.db.entities.ChatPermissionRow.class).queryForEq("session_id", sessionId).isEmpty());
+        assertTrue(mDbHelper.dao(com.vibestudio.app.db.entities.ChatChangesetRow.class).queryForEq("session_id", sessionId).isEmpty());
     }
 
     @Test
@@ -554,7 +554,7 @@ public class ChatHistoryStoreTest {
         assertEquals("Failed append must not commit message row", 1, loaded.getMessages().size());
         assertEquals("Initial", loaded.getMessages().get(0).getText());
         assertTrue("Failed append must not commit orphan attachment metadata",
-                mDbHelper.dao(com.vibestudio.app.db.DbEntities.ChatAttachmentRow.class)
+                mDbHelper.dao(com.vibestudio.app.db.entities.ChatAttachmentRow.class)
                         .queryForEq("session_id", sessionId).isEmpty());
         assertTrue(blocker.delete());
     }

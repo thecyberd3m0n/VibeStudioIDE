@@ -201,12 +201,12 @@ public class ChatFragment extends Fragment implements ChatSession.OnChatMessageL
                         SettingsFragment sf = (SettingsFragment) tab.getFragment();
                         TabManager.getInstance().selectTab(tab);
                         if (sf.isAdded()) {
-                            sf.switchSubTab(0);
+                            sf.switchSubTab(SettingsFragment.TAB_MODELS);
                             return;
                         }
                     }
                 }
-                SettingsFragment.sPendingSubTab = 0;
+                SettingsFragment.sPendingSubTab = SettingsFragment.TAB_MODELS;
                 TabManager.getInstance().openTab(TabType.SETTINGS);
             });
         }

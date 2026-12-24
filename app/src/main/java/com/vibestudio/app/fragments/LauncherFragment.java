@@ -58,12 +58,12 @@ public class LauncherFragment extends Fragment {
                     SettingsFragment sf = (SettingsFragment) tab.getFragment();
                     TabManager.getInstance().selectTab(tab);
                     if (sf.isAdded()) {
-                        sf.switchSubTab(3);
+                        sf.switchSubTab(SettingsFragment.TAB_ABOUT);
                         return;
                     }
                 }
             }
-            SettingsFragment.sPendingSubTab = 3;
+            SettingsFragment.sPendingSubTab = SettingsFragment.TAB_ABOUT;
             TabManager.getInstance().openTab(TabType.SETTINGS);
         });
 

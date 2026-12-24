@@ -7,6 +7,13 @@ import com.j256.ormlite.android.apptools.OrmLiteSqliteOpenHelper;
 import com.j256.ormlite.dao.Dao;
 import com.j256.ormlite.support.ConnectionSource;
 import com.j256.ormlite.table.TableUtils;
+import com.vibestudio.app.db.entities.ApiKey;
+import com.vibestudio.app.db.entities.ChatAttachmentRow;
+import com.vibestudio.app.db.entities.ChatChangesetRow;
+import com.vibestudio.app.db.entities.ChatMessageRow;
+import com.vibestudio.app.db.entities.ChatPermissionRow;
+import com.vibestudio.app.db.entities.ChatSessionRow;
+import com.vibestudio.app.db.entities.Setting;
 import com.vibestudio.app.service.LogViewerService;
 
 import java.sql.SQLException;
@@ -16,6 +23,16 @@ public class DatabaseHelper extends OrmLiteSqliteOpenHelper {
     private static final String TAG = "DatabaseHelper";
     public static final String DATABASE_NAME = "vibestudio.db";
     public static final int DATABASE_VERSION = 3;
+
+    private static final Class<?>[] ENTITIES = {
+            ApiKey.class,
+            Setting.class,
+            ChatSessionRow.class,
+            ChatPermissionRow.class,
+            ChatMessageRow.class,
+            ChatAttachmentRow.class,
+            ChatChangesetRow.class
+    };
 
     private static DatabaseHelper sInstance;
     private static Context sAppContext;
@@ -52,7 +69,7 @@ public class DatabaseHelper extends OrmLiteSqliteOpenHelper {
 
     private static void createAllTables(ConnectionSource connectionSource) {
         try {
-            for (Class<?> entity : DbEntities.ALL) {
+            for (Class<?> entity : ENTITIES) {
                 TableUtils.createTableIfNotExists(connectionSource, entity);
             }
         } catch (SQLException e) {
@@ -71,13 +88,13 @@ public class DatabaseHelper extends OrmLiteSqliteOpenHelper {
     public void saveApiKey(String provider, String key) {
         if (provider == null || key == null) return;
         try {
-            Dao<DbEntities.ApiKey, Long> apiKeys = getDao(DbEntities.ApiKey.class);
-            DbEntities.ApiKey existing = apiKeys.queryBuilder().where().eq("provider", provider).queryForFirst();
+            Dao<ApiKey, Long> apiKeys = getDao(ApiKey.class);
+            ApiKey existing = apiKeys.queryBuilder().where().eq("provider", provider).queryForFirst();
             if (existing != null) {
                 existing.keyValue = key;
                 apiKeys.update(existing);
             } else {
-                apiKeys.create(new DbEntities.ApiKey(provider, key));
+                apiKeys.create(new ApiKey(provider, key));
             }
         } catch (SQLException e) {
             LogViewerService.getInstance().e(TAG, "Failed to save API key for " + provider, e);
@@ -87,7 +104,7 @@ public class DatabaseHelper extends OrmLiteSqliteOpenHelper {
     public String getApiKey(String provider) {
         if (provider == null) return null;
         try {
-            DbEntities.ApiKey row = getDao(DbEntities.ApiKey.class)
+            ApiKey row = getDao(ApiKey.class)
                     .queryBuilder().where().eq("provider", provider).queryForFirst();
             return row != null ? row.keyValue : null;
         } catch (SQLException e) {
@@ -99,13 +116,13 @@ public class DatabaseHelper extends OrmLiteSqliteOpenHelper {
     public void setSetting(String key, String value) {
         if (key == null || value == null) return;
         try {
-            Dao<DbEntities.Setting, Long> settings = getDao(DbEntities.Setting.class);
-            DbEntities.Setting existing = settings.queryBuilder().where().eq("setting_key", key).queryForFirst();
+            Dao<Setting, Long> settings = getDao(Setting.class);
+            Setting existing = settings.queryBuilder().where().eq("setting_key", key).queryForFirst();
             if (existing != null) {
                 existing.value = value;
                 settings.update(existing);
             } else {
-                settings.create(new DbEntities.Setting(key, value));
+                settings.create(new Setting(key, value));
             }
         } catch (SQLException e) {
             LogViewerService.getInstance().e(TAG, "Failed to save setting " + key, e);
@@ -115,7 +132,7 @@ public class DatabaseHelper extends OrmLiteSqliteOpenHelper {
     public String getSetting(String key) {
         if (key == null) return null;
         try {
-            DbEntities.Setting row = getDao(DbEntities.Setting.class)
+            Setting row = getDao(Setting.class)
                     .queryBuilder().where().eq("setting_key", key).queryForFirst();
             return row != null ? row.value : null;
         } catch (SQLException e) {

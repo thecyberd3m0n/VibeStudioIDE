@@ -25,6 +25,7 @@ Verified against Maven Central POMs:
 | io.noties.markwon:* 4.6.2 | Apache-2.0 |
 | org.yaml:snakeyaml 1.33 | Apache-2.0 |
 | com.j256.ormlite:ormlite-android, ormlite-core 6.1 | ISC |
+| com.google.code.gson:gson 2.11.0 | Apache-2.0 |
 
 Other transitive dependencies (androidx.*, kotlin, kotlinx, okhttp/okio, gson, jackson, reactor, commonmark, joni/jcodings, slf4j): Apache-2.0 / MIT / BSD, GPL-3.0 compatible (not individually re-verified).
 The JitPack repository is declared in build.gradle but no dependency is currently resolved from it (candidate for removal).
