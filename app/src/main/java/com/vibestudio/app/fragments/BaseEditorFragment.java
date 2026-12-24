@@ -43,6 +43,11 @@ public abstract class BaseEditorFragment extends Fragment {
     protected ImageButton mBtnUndo;
     protected ImageButton mBtnMore;
     protected FrameLayout mFlOverlayContainer;
+    protected FrameLayout mFlEditorContentWrapper;
+    protected View mOmniBarView;
+    protected View mEditorPathBar;
+    protected View mEditorPathDivider;
+    protected TextView mTvEditorContentPath;
 
     @Nullable
     @Override
@@ -54,6 +59,12 @@ public abstract class BaseEditorFragment extends Fragment {
         mBtnUndo = view.findViewById(R.id.btn_undo);
         mBtnMore = view.findViewById(R.id.btn_more);
         mFlOverlayContainer = view.findViewById(R.id.overlay_hunks_container);
+        mFlEditorContentWrapper = view.findViewById(R.id.editor_content_wrapper);
+        mOmniBarView = view.findViewById(R.id.editor_omni_bar);
+        mEditorPathBar = view.findViewById(R.id.editor_path_bar);
+        mEditorPathDivider = view.findViewById(R.id.editor_path_divider);
+        mTvEditorContentPath = view.findViewById(R.id.tv_editor_content_path);
+        setOmniBarContainerVisible(false);
 
         if (mBtnMore != null) {
             mBtnMore.setOnClickListener(this::onMoreClicked);
@@ -77,6 +88,22 @@ public abstract class BaseEditorFragment extends Fragment {
 
     /** Called once the views are bound and the editor is themed; subclasses load their content here. */
     protected abstract void onEditorViewCreated();
+
+    /** Shows or hides the contextual OmniBar inside the editor topbar (hidden by default). */
+    protected void setOmniBarContainerVisible(boolean visible) {
+        if (mOmniBarView != null) {
+            mOmniBarView.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
+        if (mTvFilePath != null) {
+            mTvFilePath.setVisibility(visible ? View.GONE : View.VISIBLE);
+        }
+        if (mEditorPathBar != null) {
+            mEditorPathBar.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
+        if (mEditorPathDivider != null) {
+            mEditorPathDivider.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
+    }
 
     /** The top bar button that is "Save" in the file editor and "Resolve" in the conflict editor; hidden for diffs. */
     protected void onPrimaryActionClicked() {}
@@ -210,5 +237,10 @@ public abstract class BaseEditorFragment extends Fragment {
         mBtnUndo = null;
         mBtnMore = null;
         mFlOverlayContainer = null;
+        mFlEditorContentWrapper = null;
+        mOmniBarView = null;
+        mEditorPathBar = null;
+        mEditorPathDivider = null;
+        mTvEditorContentPath = null;
     }
 }

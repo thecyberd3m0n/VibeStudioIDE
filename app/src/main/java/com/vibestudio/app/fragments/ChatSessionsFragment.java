@@ -7,6 +7,7 @@ import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -25,13 +26,19 @@ import com.vibestudio.app.git.GitManager;
 import com.vibestudio.app.tab.TabItem;
 import com.vibestudio.app.tab.TabManager;
 import com.vibestudio.app.tab.TabType;
+import com.vibestudio.app.ux.CardListUiState;
 import com.vibestudio.app.ux.ChatSessionsListComponent;
 import com.vibestudio.app.ux.ChatSessionsUiState;
+import com.vibestudio.app.ux.OmniBarComponent;
+import com.vibestudio.app.ux.OmniBarUiState;
+import com.vibestudio.app.ux.StatusBadgeView;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -46,11 +53,17 @@ public class ChatSessionsFragment extends Fragment implements ChatFragment.Navig
     private static final String STATE_ACTIVE_SESSION_ID = "active_session_id";
     private static final String STATE_DID_INITIAL_AUTO_OPEN = "did_initial_auto_open";
     private static final String TAG_CHILD_CHAT = "child_chat_fragment";
+    private static final String OMNI_NEW_CHAT_ID = "action:new_chat";
+    private static final int OMNI_MAX_PROPOSED = 8;
     private static final long SLIDE_DURATION_MS = 220L;
 
     private View mListPane;
     private View mChildContainer;
     private ChatSessionsListComponent mListComponent;
+    private OmniBarComponent mOmniBar;
+    private List<ChatSessionsUiState.Item> mLastRenderedSessions = Collections.emptyList();
+    private String mFirstOmniSessionId;
+    private String mLastOmniQuery = "";
 
     private boolean mShowingChild;
     private String mActiveSessionId;
@@ -101,6 +114,31 @@ public class ChatSessionsFragment extends Fragment implements ChatFragment.Navig
                 openNewSession(null, true);
             }
         });
+
+        View omniBarView = root.findViewById(R.id.chat_sessions_omni_bar);
+        FrameLayout contentHost = root.findViewById(R.id.chat_sessions_content_host);
+        if (omniBarView != null && contentHost != null) {
+            mOmniBar = new OmniBarComponent(omniBarView, contentHost, new OmniBarComponent.Listener() {
+                @Override
+                public void onQueryChanged(String query) {
+                    mLastOmniQuery = query != null ? query : "";
+                    updateChatOmniBar(mLastOmniQuery);
+                }
+
+                @Override
+                public void onItemSelected(String itemId) {
+                    handleChatOmniSelection(itemId);
+                }
+
+                @Override
+                public void onQuerySubmitted(String query) {
+                    if (mFirstOmniSessionId != null) {
+                        handleChatOmniSelection(mFirstOmniSessionId);
+                    }
+                }
+            });
+            updateChatOmniBar("");
+        }
 
         if (savedInstanceState != null) {
             mShowingChild = savedInstanceState.getBoolean(STATE_SHOWING_CHILD, false);
@@ -170,6 +208,10 @@ public class ChatSessionsFragment extends Fragment implements ChatFragment.Navig
 
     @Override
     public void onDestroyView() {
+        if (mOmniBar != null) {
+            mOmniBar.detach();
+            mOmniBar = null;
+        }
         super.onDestroyView();
         clearObservedRunningSessions();
     }
@@ -423,7 +465,142 @@ public class ChatSessionsFragment extends Fragment implements ChatFragment.Navig
                     rec.getUpdatedAt()));
         }
 
+        mLastRenderedSessions = items;
         mListComponent.render(new ChatSessionsUiState(items));
+        updateChatOmniBar(mOmniBar != null && mOmniBar.isExpanded() ? mLastOmniQuery : "");
+    }
+
+    private void handleChatOmniSelection(String itemId) {
+        if (OMNI_NEW_CHAT_ID.equals(itemId)) {
+            openNewSession(null, true);
+            return;
+        }
+        for (ChatSessionsUiState.Item item : mLastRenderedSessions) {
+            if (itemId.equals(item.id)) {
+                openSavedSession(item.id, item.status == ChatSessionRecord.Status.INTERRUPTED);
+                return;
+            }
+        }
+    }
+
+    private void updateChatOmniBar(String rawQuery) {
+        Context ctx = getContext();
+        if (mOmniBar == null || ctx == null) return;
+
+        String query = rawQuery != null ? rawQuery.trim() : "";
+        boolean isSearching = !query.isEmpty();
+        String needle = query.toLowerCase(Locale.ROOT);
+
+        List<CardListUiState.Item> results = new ArrayList<>();
+        mFirstOmniSessionId = null;
+
+        if (!isSearching) {
+            // Propose active/interrupted sessions first, then recent conversations, plus New Chat
+            List<ChatSessionsUiState.Item> prioritized = new ArrayList<>();
+            for (ChatSessionsUiState.Item item : mLastRenderedSessions) {
+                if (item.status == ChatSessionRecord.Status.RUNNING
+                        || item.status == ChatSessionRecord.Status.INTERRUPTED) {
+                    prioritized.add(item);
+                }
+            }
+            for (ChatSessionsUiState.Item item : mLastRenderedSessions) {
+                if (!prioritized.contains(item)) {
+                    prioritized.add(item);
+                }
+            }
+            for (int i = 0; i < prioritized.size() && results.size() < OMNI_MAX_PROPOSED; i++) {
+                addSessionOmniItem(ctx, results, prioritized.get(i));
+            }
+            results.add(new CardListUiState.Item(
+                    OMNI_NEW_CHAT_ID,
+                    ctx.getString(R.string.chat_sessions_empty_cta),
+                    ctx.getString(R.string.chat_sessions_empty_desc),
+                    false,
+                    CardListUiState.IconTone.ACCENT,
+                    R.drawable.ic_chat_sparkle,
+                    null,
+                    false,
+                    "NEW",
+                    StatusBadgeView.Tone.ACCENT));
+            if (mFirstOmniSessionId == null) {
+                mFirstOmniSessionId = OMNI_NEW_CHAT_ID;
+            }
+        } else {
+            for (ChatSessionsUiState.Item item : mLastRenderedSessions) {
+                String title = item.title != null ? item.title : "";
+                String ws = item.workspaceLabel != null ? item.workspaceLabel : "";
+                String status = item.status.name();
+                if (title.toLowerCase(Locale.ROOT).contains(needle)
+                        || ws.toLowerCase(Locale.ROOT).contains(needle)
+                        || status.toLowerCase(Locale.ROOT).contains(needle)) {
+                    addSessionOmniItem(ctx, results, item);
+                }
+            }
+        }
+
+        mOmniBar.render(OmniBarUiState.builder()
+                .visible(true)
+                .inputMode(OmniBarUiState.InputMode.SEARCH)
+                .placeholder(ctx.getString(R.string.chat_omni_placeholder))
+                .leadingIconResId(R.drawable.ic_search)
+                .sectionTitle(ctx.getString(isSearching
+                        ? R.string.chat_omni_section_results
+                        : R.string.chat_omni_section_proposed))
+                .emptyMessage(ctx.getString(R.string.chat_omni_empty))
+                .results(results)
+                .build());
+    }
+
+    private void addSessionOmniItem(Context ctx,
+                                    List<CardListUiState.Item> results,
+                                    ChatSessionsUiState.Item session) {
+        String title = session.title != null && !session.title.trim().isEmpty()
+                ? session.title.trim()
+                : ctx.getString(R.string.chat_sessions_untitled);
+        String workspace = session.workspaceLabel != null && !session.workspaceLabel.isEmpty()
+                ? session.workspaceLabel
+                : ctx.getString(R.string.chat_sessions_default_workspace);
+
+        StatusBadgeView.Tone badgeTone;
+        String badgeText;
+        switch (session.status) {
+            case RUNNING:
+                badgeTone = StatusBadgeView.Tone.ACCENT;
+                badgeText = ctx.getString(R.string.chat_status_running);
+                break;
+            case INTERRUPTED:
+                badgeTone = StatusBadgeView.Tone.WARN;
+                badgeText = ctx.getString(R.string.chat_status_interrupted);
+                break;
+            case ERROR:
+                badgeTone = StatusBadgeView.Tone.ERROR;
+                badgeText = ctx.getString(R.string.chat_status_error);
+                break;
+            case STOPPED:
+                badgeTone = StatusBadgeView.Tone.MUTED;
+                badgeText = ctx.getString(R.string.chat_status_stopped);
+                break;
+            case IDLE:
+            default:
+                badgeTone = StatusBadgeView.Tone.NEUTRAL;
+                badgeText = ctx.getString(R.string.chat_status_idle);
+                break;
+        }
+
+        if (mFirstOmniSessionId == null) {
+            mFirstOmniSessionId = session.id;
+        }
+        results.add(new CardListUiState.Item(
+                session.id,
+                title,
+                workspace,
+                false,
+                session.isGitRepo ? CardListUiState.IconTone.SECONDARY : CardListUiState.IconTone.ACCENT,
+                session.isGitRepo ? R.drawable.ic_git_repo : R.drawable.ic_folder,
+                null,
+                false,
+                badgeText,
+                badgeTone));
     }
 
     private void observeRunningSession(ChatSession session) {
