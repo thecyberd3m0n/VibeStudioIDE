@@ -1091,7 +1091,8 @@ public class FilesFragment extends Fragment implements FileAction.FileActionList
             mTvCurrentPath.setText(pathTitle);
         }
         if (mHsvCurrentPath != null) {
-            mHsvCurrentPath.post(() -> mHsvCurrentPath.fullScroll(View.FOCUS_RIGHT));
+            HorizontalScrollView pathScrollView = mHsvCurrentPath;
+            pathScrollView.post(() -> pathScrollView.fullScroll(View.FOCUS_RIGHT));
         }
         TabItem tab = TabManager.getInstance().findTabByFragment(this);
         if (tab != null) {
