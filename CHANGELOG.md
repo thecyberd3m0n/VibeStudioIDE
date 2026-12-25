@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.17]
+### Added
+- **Language Server Protocol (LSP) Integration**: Added `LanguageServerManager` and a declarative `LanguageServerSpec` registry (powered by Eclipse LSP4J) supporting Python, TypeScript/JavaScript, HTML, CSS/SCSS, JSON, C/C++, Shell, YAML, Go, Rust, PHP, Java, and Kotlin, bringing LSP-backed code outline symbols, auto-completion, live diagnostics, and on-demand language server installation prompts directly into `EditorFragment` and `TextMateManager`.
+- **Unified `ProotProcessManager` Engine**: Introduced `ProotProcessManager` for non-PTY Linux subprocesses and long-lived stdio daemons running inside the Debian proot environment, with shared environment setup, host/guest path and URI translation, non-blocking stream draining, and strict timeout enforcement.
+- **Unified Process Log Channels**: Added `ProcessLogChannel` and updated `SessionLogger` / `LogViewerService` / `LogViewerFragment` so interactive PTYs, one-shot proot commands, and LSP daemons share a unified live log stream.
+- **LSP, Proot & Git Test Coverage**: Added JVM/Robolectric unit tests (`LanguageServerManagerTest`, `ProotProcessManagerTest`, `SessionLoggerTest`, `EditorOmniBarTest`) and E2E test suites for Git Manager and Language Servers (`test_05_git_manager.py`, `test_06_language_servers.py`).
+
+### Changed
+- **Direct Proot Execution for Git & Environment Operations**: Migrated `GitManager` and non-interactive `EnvironmentInstaller` / `TerminalSessionManager` flows onto `ProotProcessManager`, removing PTY scraping overhead and improving reliability.
+
 ## [0.4.16]
 ### Added
 - **Contextual OmniBar & Quick Search**: Added a reusable `OmniBarComponent` (`OmniBarUiState`) with interactive dropdown suggestions across File Manager (recursive workspace file/folder search with canonical root boundary validation), Browser (URL/search bar with history & quick links and Google search fallback), Chat Sessions (conversation search & quick jump), and Code Editor (symbol quick jump).
