@@ -143,7 +143,12 @@ public class BrowserFragment extends Fragment implements BrowserManager.BrowserS
     private void navigateToUrl(String rawInput) {
         String input = rawInput != null ? rawInput.trim() : "";
         if (!TextUtils.isEmpty(input) && mWebView != null) {
-            BrowserManager.getInstance().navigate(mWebView, input);
+            boolean looksLikeUrl = input.contains(".") || input.startsWith("http://")
+                    || input.startsWith("https://") || input.startsWith("localhost");
+            String target = looksLikeUrl
+                    ? input
+                    : "https://www.google.com/search?q=" + Uri.encode(input);
+            BrowserManager.getInstance().navigate(mWebView, target);
         }
     }
 
