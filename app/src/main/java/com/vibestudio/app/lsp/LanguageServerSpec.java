@@ -87,7 +87,7 @@ public final class LanguageServerSpec {
                             "jsx", "javascriptreact"),
                     Collections.emptyMap(),
                     new String[]{"tsconfig.json", "jsconfig.json", "package.json"},
-                    "(command -v node >/dev/null 2>&1 || (sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs)) && sudo npm install -g typescript typescript-language-server",
+                    "(command -v node >/dev/null 2>&1 || (sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs)) && sudo npm install -g typescript@6 typescript-language-server@6",
                     "{\"maxTsServerMemory\":512,\"preferences\":{\"includePackageJsonAutoImports\":\"off\"}}"),
 
             new LanguageServerSpec(
