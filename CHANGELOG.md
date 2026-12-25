@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.16]
+### Added
+- **Contextual OmniBar & Quick Search**: Added a reusable `OmniBarComponent` (`OmniBarUiState`) with interactive dropdown suggestions across File Manager (recursive workspace file/folder search with canonical root boundary validation), Browser (URL/search bar with history & quick links and Google search fallback), Chat Sessions (conversation search & quick jump), and Code Editor (symbol quick jump).
+- **Editor Code Outline Registry**: Added `CodeOutlineProvider` and `CodeOutlineRegistry` to let language interpreters and code tools supply structured outline symbols to `EditorFragment`'s contextual navigation bar.
+- **Reusable `CardListComponent` & Unit Tests**: Added `CardListComponent` (`CardListUiState`) for unified list cards across screens, along with JVM/Robolectric unit tests for `FilesFragment`, `EditorFragment` OmniBar, `BrowserFragment`, and `ChatSessionsFragment`.
+
+### Changed
+- **Redesigned File Manager & Chat Sessions UI**: Refreshed `FilesFragment`, `ChatSessionsFragment`, `BrowserFragment`, and `EditorFragment` layouts to use the unified dark card design (`CardListComponent`) and contextual `OmniBarComponent`.
+
 ## [0.4.15]
 ### Added
 - **User Data Backup & Import**: Added export and import of Debian `/home/dev` files and chat history (including attachments) as standard `.tar.gz` archives via Android SAF in Settings (`UserDataBackupManager`, `BackupSettingsFragment`), while excluding `~/.ssh`, API keys, and app settings and guarding against path traversal and symlink escapes.
