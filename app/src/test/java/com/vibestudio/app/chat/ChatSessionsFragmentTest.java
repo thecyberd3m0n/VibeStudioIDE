@@ -428,4 +428,57 @@ public class ChatSessionsFragmentTest {
         assertEquals("Restored child ChatFragment must preserve unsent draft text",
                 "unsent draft message", restoredInput.getText().toString());
     }
+
+    @Test
+    public void omniBarProposesConversationsAndFiltersByQuery() {
+        long now = System.currentTimeMillis();
+        mStore.saveSessionWithInitialState(
+                new ChatSessionRecord("sess-alpha", "Refactor auth flow", null,
+                        null, Collections.emptyList(), null, "OpenAI", "gpt-4o",
+                        ChatSessionRecord.Status.INTERRUPTED, now - 2000, now - 1000),
+                Collections.singletonList(new ChatMessage("User", "Auth", true)),
+                Collections.emptyList(),
+                Collections.emptyList());
+        mStore.saveSessionWithInitialState(
+                new ChatSessionRecord("sess-beta", "Fix Gradle build", null,
+                        null, Collections.emptyList(), null, "OpenAI", "gpt-4o",
+                        ChatSessionRecord.Status.IDLE, now - 5000, now - 3000),
+                Collections.singletonList(new ChatMessage("User", "Gradle", true)),
+                Collections.emptyList(),
+                Collections.emptyList());
+
+        ChatSessionsFragment fragment = new ChatSessionsFragment();
+        mountFragment(fragment);
+
+        View root = fragment.getView();
+        assertNotNull(root);
+        assertFalse(fragment.isShowingChild());
+
+        View pill = root.findViewById(R.id.omni_bar_pill);
+        android.widget.EditText input = root.findViewById(R.id.omni_bar_input);
+        View overlay = root.findViewById(R.id.omni_dropdown_overlay);
+        TextView section = root.findViewById(R.id.omni_dropdown_section);
+        android.widget.FrameLayout listContainer = root.findViewById(R.id.omni_dropdown_list_container);
+
+        assertEquals(View.GONE, overlay.getVisibility());
+
+        pill.performClick();
+        assertEquals(View.VISIBLE, overlay.getVisibility());
+        assertEquals(mContext.getString(R.string.chat_omni_section_proposed), section.getText().toString());
+        RecyclerView rv = (RecyclerView) listContainer.getChildAt(0);
+        assertNotNull(rv);
+        assertNotNull(rv.getAdapter());
+        // 2 proposed sessions + 1 "New chat" action
+        assertEquals(3, rv.getAdapter().getItemCount());
+
+        input.setText("Gradle");
+        assertEquals(mContext.getString(R.string.chat_omni_section_results), section.getText().toString());
+        assertEquals(1, rv.getAdapter().getItemCount());
+
+        layoutRecyclerView(rv);
+        rv.getChildAt(0).performClick();
+        assertEquals(View.GONE, overlay.getVisibility());
+        assertTrue("Selecting a chat from OmniBar should open it", fragment.isShowingChild());
+        assertEquals("sess-beta", fragment.getActiveChatFragment().getChatSession().getId());
+    }
 }

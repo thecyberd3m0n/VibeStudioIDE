@@ -101,6 +101,7 @@ public class ConflictEditorFragment extends BaseEditorFragment {
 
     @Override
     protected void onEditorViewCreated() {
+        setOmniBarContainerVisible(false);
         if (mBtnUndo != null) mBtnUndo.setVisibility(View.GONE);
         if (mBtnSave != null) {
             mBtnSave.setText("Resolve");

@@ -5,16 +5,18 @@
     android:orientation="vertical"
     android:background="@color/vibe_bg_canvas">
 
-    <!-- Top Bar -->
+    <!-- Unified Topbar: hosts contextual Code Outline OmniBar (Editor) or title (Diff/Conflict) + actions -->
     <LinearLayout
         android:id="@+id/editor_topbar"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:background="@color/vibe_bg_surface"
+        android:background="@color/vibe_bg_canvas"
         android:gravity="center_vertical"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp">
+        android:paddingStart="14dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="10dp">
 
         <TextView
             android:id="@+id/tv_file_path"
@@ -28,7 +30,16 @@
             android:textColor="@color/vibe_text_primary"
             android:textSize="13sp"
             android:typeface="monospace"
-            android:layout_marginEnd="12dp" />
+            android:layout_marginEnd="10dp" />
+
+        <include
+            android:id="@+id/editor_omni_bar"
+            layout="@layout/view_omni_bar"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="10dp"
+            android:visibility="gone" />
 
         <ImageButton
             android:id="@+id/btn_undo"
@@ -44,7 +55,7 @@
         <Button
             android:id="@+id/btn_save"
             android:layout_width="wrap_content"
-            android:layout_height="32dp"
+            android:layout_height="34dp"
             android:text="Save"
             android:textAllCaps="false"
             android:textSize="12sp"
@@ -52,8 +63,8 @@
             android:textColor="@color/vibe_bg_canvas"
             android:background="@drawable/bg_chat_keep_btn"
             android:stateListAnimator="@null"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
             android:paddingTop="0dp"
             android:paddingBottom="0dp"
             android:minWidth="0dp"
@@ -62,40 +73,96 @@
 
         <ImageButton
             android:id="@+id/btn_more"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginStart="8dp"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginStart="6dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_more_vert"
             android:scaleType="centerInside"
             android:contentDescription="More options"
-            android:padding="6dp" />
+            android:padding="5dp" />
 
     </LinearLayout>
 
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:background="@color/vibe_border" />
+        android:background="#191D28" />
 
+    <!-- Full-content host directly below the topbar (OmniBar dropdown overlays & blurs this entire area) -->
     <FrameLayout
+        android:id="@+id/editor_content_wrapper"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <io.github.rosemoe.sora.widget.CodeEditor
-            android:id="@+id/code_editor"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent" />
-
-        <!-- Overlay container for Checkboxes and Undo buttons on top of changed lines -->
-        <FrameLayout
-            android:id="@+id/overlay_hunks_container"
+        <LinearLayout
+            android:id="@+id/editor_content_body"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:clipChildren="false"
-            android:clipToPadding="false" />
+            android:orientation="vertical">
 
+            <!-- File path strip shown in EditorFragment (part of content, overlaid by OmniBar dropdown) -->
+            <LinearLayout
+                android:id="@+id/editor_path_bar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@color/vibe_bg_surface"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="14dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="8dp"
+                android:visibility="gone">
+
+                <ImageView
+                    android:layout_width="13dp"
+                    android:layout_height="13dp"
+                    android:layout_marginEnd="8dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_tool_file" />
+
+                <TextView
+                    android:id="@+id/tv_editor_content_path"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="start"
+                    android:fontFamily="monospace"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:text="No file open"
+                    android:textColor="@color/vibe_accent_teal"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <View
+                android:id="@+id/editor_path_divider"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#191D28"
+                android:visibility="gone" />
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <io.github.rosemoe.sora.widget.CodeEditor
+                    android:id="@+id/code_editor"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+
+                <!-- Overlay container for Checkboxes and Undo buttons on top of changed lines -->
+                <FrameLayout
+                    android:id="@+id/overlay_hunks_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipChildren="false"
+                    android:clipToPadding="false" />
+            </FrameLayout>
+        </LinearLayout>
     </FrameLayout>
 
 </LinearLayout>

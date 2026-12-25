@@ -239,4 +239,46 @@
     <string name="backup_confirm_chats_count">Chat history (%1$d sessions)</string>
     <string name="backup_confirm_restore">Restore &amp; Overwrite</string>
     <string name="backup_confirm_cancel">Cancel</string>
+
+    <!-- Reusable UX Components -->
+    <string name="ux_card_more_desc">More options</string>
+    <string name="ux_omni_placeholder">Search or jump…</string>
+    <string name="ux_omni_clear_desc">Clear search</string>
+    <string name="ux_omni_toggle_desc">Toggle quick navigation</string>
+    <string name="ux_omni_empty">No matching items</string>
+
+    <!-- File Manager -->
+    <string name="files_title">Files</string>
+    <string name="files_subtitle_default">Workspace files</string>
+    <string name="files_count_empty">Empty folder</string>
+    <string name="files_count_single">1 item</string>
+    <string name="files_count_plural">%1$d items</string>
+    <string name="files_new">+ New</string>
+    <string name="files_new_desc">Create file, folder, or repository</string>
+    <string name="files_empty_title">This folder is empty</string>
+    <string name="files_empty_desc">Create a file, directory, or clone a Git repository to get started.</string>
+    <string name="files_git_toggle_desc">Toggle Git changes</string>
+    <string name="files_omni_placeholder">Search files &amp; folders…</string>
+    <string name="files_omni_section_proposed">QUICK JUMP</string>
+    <string name="files_omni_section_results">MATCHING FILES</string>
+    <string name="files_omni_empty">No matching files or folders</string>
+
+    <!-- Browser OmniBar -->
+    <string name="browser_omni_placeholder">Search or enter URL…</string>
+    <string name="browser_omni_go">Go</string>
+    <string name="browser_omni_section_proposed">HISTORY &amp; QUICK LINKS</string>
+    <string name="browser_omni_section_results">SUGGESTIONS</string>
+    <string name="browser_omni_empty">Enter a URL to navigate</string>
+
+    <!-- Chat History OmniBar -->
+    <string name="chat_omni_placeholder">Search chat history…</string>
+    <string name="chat_omni_section_proposed">PROPOSED CONVERSATIONS</string>
+    <string name="chat_omni_section_results">MATCHING CHATS</string>
+    <string name="chat_omni_empty">No matching conversations</string>
+
+    <!-- Editor Outline OmniBar -->
+    <string name="editor_omni_placeholder">Jump to symbol in file…</string>
+    <string name="editor_omni_section_outline">CODE OUTLINE</string>
+    <string name="editor_omni_section_results">MATCHING SYMBOLS</string>
+    <string name="editor_omni_empty">No symbols found in this file</string>
 </resources>
