@@ -81,10 +81,6 @@ public class GitManager {
         executeAsync(context, gitArgs, repoDir, timeoutMs, laneKey, res -> deliver(res, callback));
     }
 
-    private void runGitReadCommandAsync(Context context, String gitArgs, File repoDir, int timeoutMs, GitCallback callback) {
-        executeAsync(context, gitArgs, repoDir, timeoutMs, null, res -> deliver(res, callback));
-    }
-
     private void deliver(ProotProcessManager.CommandResult res, GitCallback callback) {
         if (res == null) {
             if (callback != null) callback.onResult(false, "");
@@ -110,7 +106,7 @@ public class GitManager {
     /** Local branches first, then remote-tracking ones as "remote/<remote>/<branch>" (remote HEAD aliases are skipped). */
     public void fetchBranches(Context context, File repoDir, GitBranchesCallback callback) {
         String cmd = "for-each-ref --format=\"%(refname)\" refs/heads refs/remotes";
-        runGitReadCommandAsync(context, cmd, repoDir, 15000, (success, output) -> {
+        executeAsync(context, cmd, repoDir, 15000, null, res -> deliver(res, (success, output) -> {
             List<String> branches = new ArrayList<>();
             if (success && output != null) {
                 for (String line : output.split("\n")) {
@@ -125,7 +121,7 @@ public class GitManager {
             if (callback != null) {
                 callback.onResult(success, branches);
             }
-        });
+        }));
     }
 
     /** Deletes a local branch; without {@code force} git refuses branches that are not fully merged. */
@@ -304,7 +300,7 @@ public class GitManager {
     }
 
     public void stashList(Context context, File repoDir, GitCallback callback) {
-        runGitReadCommandAsync(context, "stash list", repoDir, 15000, callback);
+        executeAsync(context, "stash list", repoDir, 15000, null, res -> deliver(res, callback));
     }
 
     /** @param action "pop", "apply" or "drop" */
@@ -340,7 +336,7 @@ public class GitManager {
             if (callback != null) callback.onStateUpdated(null);
             return;
         }
-        runGitReadCommandAsync(context, getRefreshRepositoryStateCommand(), root, 20000, (success, output) -> {
+        runGitCommandAsync(context, getRefreshRepositoryStateCommand(), root, 20000, (success, output) -> {
             GitRepositoryState state = parseRepositoryState(root, success ? output : "");
             if (callback != null) callback.onStateUpdated(state);
         });
@@ -365,11 +361,11 @@ public class GitManager {
                 "GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND=\"${GIT_SSH_COMMAND:-ssh} -o BatchMode=yes -o ConnectTimeout=10\" " +
                 "git --no-pager -c http.lowSpeedLimit=1 -c http.lowSpeedTime=10 fetch --prune --quiet; " +
                 "else echo NO_REMOTE; fi )";
-        executeAsync(context, cmd, root, 20000, "git-fetch:" + repoPath, res -> deliver(res, (success, output) -> {
+        runGitCommandAsync(context, cmd, root, 20000, (success, output) -> {
             mFetchingRepos.remove(repoPath);
             boolean noRemote = success && "NO_REMOTE".equals(output != null ? output.trim() : "");
             if (callback != null) callback.onResult(success && !noRemote, noRemote ? "" : output);
-        }));
+        });
     }
 
     public void initRepository(Context context, File repoDir, GitCallback callback) {

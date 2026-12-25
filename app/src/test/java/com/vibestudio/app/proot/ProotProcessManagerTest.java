@@ -19,6 +19,7 @@ import com.vibestudio.app.service.TerminalService;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
@@ -84,6 +85,11 @@ public class ProotProcessManagerTest {
         assertTrue(devArgs.contains("/home/dev/project"));
         assertTrue(devArgs.contains("HOME=/home/dev"));
         assertTrue(devArgs.contains("GIT_TERMINAL_PROMPT=0"));
+        assertTrue(devArgs.stream().anyMatch(a -> a.startsWith("PATH=")
+                && a.contains("/usr/local/bin")
+                && a.contains("/home/dev/.local/bin")
+                && a.contains("/home/dev/go/bin")
+                && a.contains("/home/dev/.cargo/bin")));
         assertEquals("git status", devArgs.get(devArgs.size() - 1));
 
         List<String> rootArgs = ProotProcessManager.buildProotArgs(
@@ -240,6 +246,7 @@ public class ProotProcessManagerTest {
 
     @Test
     public void runShellCommandStartsForegroundServiceBeforeScheduling() {
+        Robolectric.buildService(TerminalService.class).create().destroy();
         DatabaseHelper.getInstance(mContext).setEnvInitialized(true);
         Application app = (Application) mContext.getApplicationContext();
         Shadows.shadowOf(app).clearStartedServices();
@@ -251,5 +258,45 @@ public class ProotProcessManagerTest {
         assertNotNull("Expected TerminalService to be started on caller thread", started);
         assertEquals(TerminalService.class.getName(), started.getComponent().getClassName());
         assertEquals(TerminalService.ACTION_START, started.getAction());
+    }
+
+    @Test
+    public void runInLaneSyncCancelsQueuedTaskWhenCallerInterrupted() throws Exception {
+        ProotProcessManager mgr = ProotProcessManager.getInstance();
+        String lane = "test-cancel-lane";
+        CountDownLatch blockerStarted = new CountDownLatch(1);
+        CountDownLatch releaseBlocker = new CountDownLatch(1);
+        AtomicInteger cancelledTaskRuns = new AtomicInteger(0);
+
+        mgr.runInLane(lane, () -> {
+            blockerStarted.countDown();
+            try {
+                releaseBlocker.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        assertTrue(blockerStarted.await(5, TimeUnit.SECONDS));
+
+        CountDownLatch interruptedLatch = new CountDownLatch(1);
+        Thread waiter = new Thread(() -> {
+            try {
+                mgr.runInLaneSync(lane, () -> {
+                    cancelledTaskRuns.incrementAndGet();
+                    return "should-not-run";
+                });
+            } catch (InterruptedException ie) {
+                interruptedLatch.countDown();
+            } catch (Exception ignored) {
+            }
+        });
+        waiter.start();
+        Thread.sleep(50);
+        waiter.interrupt();
+        assertTrue("Waiter thread should observe InterruptedException", interruptedLatch.await(5, TimeUnit.SECONDS));
+
+        releaseBlocker.countDown();
+        assertEquals("tail", mgr.runInLaneSync(lane, () -> "tail"));
+        assertEquals("Cancelled queued task must be skipped by lane", 0, cancelledTaskRuns.get());
     }
 }

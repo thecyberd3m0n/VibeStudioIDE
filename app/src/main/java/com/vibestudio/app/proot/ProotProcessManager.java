@@ -408,11 +408,12 @@ public class ProotProcessManager {
 
         args.add("/usr/bin/env");
         args.add("-i");
-        args.add("PATH=/usr/bin:/bin:/usr/sbin:/sbin");
         if (asRoot) {
+            args.add("PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
             args.add("HOME=/root");
             args.add("TERM=" + (term != null ? term : "dumb"));
         } else {
+            args.add("PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/dev/.local/bin:/home/dev/go/bin:/home/dev/.cargo/bin");
             args.add("HOME=/home/dev");
             args.add("USER=dev");
             args.add("LOGNAME=dev");
@@ -492,6 +493,9 @@ public class ProotProcessManager {
         runInLane(laneKey, future);
         try {
             return future.get();
+        } catch (InterruptedException ie) {
+            future.cancel(false);
+            throw ie;
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
             if (cause instanceof Exception) throw (Exception) cause;
@@ -500,7 +504,7 @@ public class ProotProcessManager {
         }
     }
 
-    private static void ensureForegroundService(Context context) {
+    public static void ensureForegroundService(Context context) {
         if (context == null) return;
         try {
             if (DatabaseHelper.getInstance(context).isEnvInitialized()) {

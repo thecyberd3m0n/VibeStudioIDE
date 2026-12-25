@@ -299,16 +299,20 @@ public class EditorFragment extends BaseEditorFragment {
             content = content + "\n";
         }
 
+        boolean saved = false;
         try (BufferedWriter writer = new BufferedWriter(new FileWriter(file))) {
             writer.write(content);
-            mSavedContent = content;
-            updateSaveButtonState(false);
-            LanguageServerManager.getInstance().notifyDocumentSaved(filePath, content);
+            saved = true;
         } catch (IOException e) {
             Log.e(TAG, "Error writing file: " + filePath, e);
             LogViewerService.getInstance().e(TAG, "Failed to save file: " + filePath + " - " + e.getMessage());
         } finally {
             mIsSaving = false;
+        }
+        if (saved) {
+            mSavedContent = content;
+            updateSaveButtonState(false);
+            LanguageServerManager.getInstance().notifyDocumentSaved(filePath, content);
         }
     }
 
@@ -366,6 +370,9 @@ public class EditorFragment extends BaseEditorFragment {
 
     private void refreshOutlineFromContent(@Nullable String content) {
         mOutlineDebounceHandler.removeCallbacks(mDebouncedOutlineRefresh);
+        if (isHidden()) {
+            return;
+        }
         final int requestSeq = ++mOutlineRequestSeq;
         if (mFilePath == null || mFilePath.isEmpty()) {
             mOutlineSymbols = Collections.emptyList();

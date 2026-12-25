@@ -347,9 +347,11 @@ def _run_language_servers_e2e(dev: AdbDevice, cfg: dict[str, Any]) -> dict[str, 
         pylsp_still_running = [l for l in active_lsp if "pylsp" in l]
         assert not pylsp_still_running, f"Expected pylsp to be stopped after switching to HTML, found: {active_lsp}"
 
-        # Collapse dropdown and verify Log Viewer displays Language Server channel + Diagnostics log
-        dev.keyevent("KEYCODE_BACK")
-        time.sleep(0.5)
+        # Collapse IME + OmniBar dropdown before opening Launcher -> Settings -> Log Viewer
+        for _ in range(2):
+            if any(n.short_id == "omni_dropdown_list_container" for n in dev.ui_dump(retries=1, dump_timeout=8.0)):
+                dev.keyevent("KEYCODE_BACK")
+                time.sleep(0.5)
         dev.tap_node(timeout=8.0, short_id="btn_launcher_container")
         dev.tap_node(timeout=10.0, short_id="btn_launch_settings")
         dev.tap_node(timeout=10.0, short_id="btn_settings_logs")

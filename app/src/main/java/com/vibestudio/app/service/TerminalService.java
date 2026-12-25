@@ -24,7 +24,6 @@ import androidx.core.content.ContextCompat;
 
 import com.vibestudio.app.R;
 import com.vibestudio.app.activity.MainActivity;
-import com.vibestudio.app.lsp.LanguageServerManager;
 import com.vibestudio.app.proot.ProotProcessManager;
 import com.vibestudio.app.terminal.TerminalSessionManager;
 
@@ -82,7 +81,6 @@ public class TerminalService extends Service {
             LogViewerService.getInstance().i(TAG, "User requested exit via notification action");
             mExitRequested = true;
             sActive = false;
-            LanguageServerManager.getInstance().shutdown();
             ProotProcessManager.getInstance().closeAllProcesses();
             TerminalSessionManager.getInstance().closeAllSessions();
             stopForeground(STOP_FOREGROUND_REMOVE);

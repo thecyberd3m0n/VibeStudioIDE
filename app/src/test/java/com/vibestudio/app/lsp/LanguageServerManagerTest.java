@@ -6,7 +6,9 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import android.app.Application;
 import android.content.Context;
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
@@ -19,12 +21,14 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.vibestudio.app.R;
+import com.vibestudio.app.db.DatabaseHelper;
 import com.vibestudio.app.editor.CodeOutlineProvider;
 import com.vibestudio.app.editor.CodeOutlineRegistry;
 import com.vibestudio.app.editor.TextMateManager;
 import com.vibestudio.app.fragments.EditorFragment;
 import com.vibestudio.app.logging.ProcessLogChannel;
 import com.vibestudio.app.proot.ProotProcessManager;
+import com.vibestudio.app.service.TerminalService;
 
 import org.eclipse.lsp4j.CompletionItem;
 import org.eclipse.lsp4j.CompletionItemKind;
@@ -42,6 +46,7 @@ import org.eclipse.lsp4j.DocumentSymbol;
 import org.eclipse.lsp4j.DocumentSymbolParams;
 import org.eclipse.lsp4j.InitializeParams;
 import org.eclipse.lsp4j.InitializeResult;
+import org.eclipse.lsp4j.InsertTextFormat;
 import org.eclipse.lsp4j.Location;
 import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.PublishDiagnosticsParams;
@@ -50,6 +55,7 @@ import org.eclipse.lsp4j.ServerCapabilities;
 import org.eclipse.lsp4j.SymbolInformation;
 import org.eclipse.lsp4j.SymbolKind;
 import org.eclipse.lsp4j.TextDocumentSyncKind;
+import org.eclipse.lsp4j.TextEdit;
 import org.eclipse.lsp4j.WorkspaceFoldersOptions;
 import org.eclipse.lsp4j.WorkspaceServerCapabilities;
 import org.eclipse.lsp4j.jsonrpc.Launcher;
@@ -149,8 +155,15 @@ public class LanguageServerManagerTest {
         assertEquals("bash", LanguageServerSpec.forFilePath("/home/dev/.bashrc").id);
         assertEquals("go", LanguageServerSpec.forFilePath("/home/dev/main.go").id);
         assertEquals("rust", LanguageServerSpec.forFilePath("/home/dev/lib.rs").id);
+        assertNull("Rust uses manual-install UI until rustup is bundled",
+                LanguageServerSpec.forFilePath("/home/dev/lib.rs").installCommand);
         assertNull(LanguageServerSpec.forFilePath("/home/dev/notes.txt"));
         assertNull(LanguageServerSpec.forFilePath(null));
+
+        TextMateManager tm = TextMateManager.getInstance();
+        assertEquals("source.python", tm.getScopeForFile("/home/dev/types.pyi"));
+        assertEquals("source.cpp", tm.getScopeForFile("/home/dev/header.hxx"));
+        assertEquals("source.css", tm.getScopeForFile("/home/dev/theme.less"));
     }
 
     @Test
@@ -467,19 +480,30 @@ public class LanguageServerManagerTest {
         CompletionItem addItem = new CompletionItem("add");
         addItem.setKind(CompletionItemKind.Method);
         addItem.setDetail("(self, a, b)");
+        addItem.setInsertTextFormat(InsertTextFormat.Snippet);
         addItem.setInsertText("add(${1:a}, ${2:b})$0");
 
         CompletionItem mulItem = new CompletionItem("multiply");
         mulItem.setKind(CompletionItemKind.Method);
         mulItem.setDetail("(self, a, b)");
 
-        CompletionItem absItem = new CompletionItem("abs");
-        absItem.setKind(CompletionItemKind.Function);
+        CompletionItem plainShellVar = new CompletionItem("echo_arg");
+        plainShellVar.setKind(CompletionItemKind.Text);
+        plainShellVar.setInsertTextFormat(InsertTextFormat.PlainText);
+        plainShellVar.setInsertText("echo $1");
+
+        CompletionItem rangeImportItem = new CompletionItem("sqrt");
+        rangeImportItem.setKind(CompletionItemKind.Function);
+        rangeImportItem.setTextEdit(Either.forLeft(new TextEdit(
+                new Range(new Position(1, 0), new Position(1, 8)), "math.sqrt")));
+        rangeImportItem.setAdditionalTextEdits(Collections.singletonList(
+                new TextEdit(new Range(new Position(0, 0), new Position(0, 0)), "import math\n")));
 
         List<CompletionItem> items = new ArrayList<>();
         items.add(addItem);
         items.add(mulItem);
-        items.add(absItem);
+        items.add(plainShellVar);
+        items.add(rangeImportItem);
         mBackend.completionsBySpecId.put("python", items);
 
         // Before server starts, completeSync returns empty immediately (never blocks typing).
@@ -507,7 +531,7 @@ public class LanguageServerManagerTest {
         assertEquals("(self, a, b)", mulSora.desc.toString());
         assertEquals(2, mulSora.prefixLength);
 
-        // Prefix "ad" -> snippet placeholders stripped cleanly and performCompletion commits onto buffer.
+        // Prefix "ad" -> Snippet placeholders stripped cleanly and performCompletion commits onto buffer.
         Content adContent = new Content("calc.ad");
         CompletionPublisher addPub = new CompletionPublisher(
                 new android.os.Handler(mContext.getMainLooper()), () -> {}, Language.INTERRUPTION_LEVEL_SLIGHT);
@@ -519,6 +543,186 @@ public class LanguageServerManagerTest {
         assertEquals("add(a, b)", addSora.commitText);
         addSora.performCompletion(editor, adContent, 0, 7);
         assertEquals("calc.add(a, b)", adContent.toString());
+
+        // PlainText completion preserves literal "$1" unchanged.
+        Content plainContent = new Content("echo_");
+        CompletionPublisher plainPub = new CompletionPublisher(
+                new android.os.Handler(mContext.getMainLooper()), () -> {}, Language.INTERRUPTION_LEVEL_SLIGHT);
+        lang.requireAutoComplete(new ContentReference(plainContent), new CharPosition(0, 5), plainPub, new Bundle());
+        plainPub.updateList(true);
+        Shadows.shadowOf(mContext.getMainLooper()).idle();
+        assertEquals(1, plainPub.getItems().size());
+        assertEquals("echo $1", ((SimpleCompletionItem) plainPub.getItems().get(0)).commitText);
+
+        // Range-aware textEdit + additionalTextEdits replaces mid-identifier suffix and inserts auto-import.
+        Content rangeContent = new Content("# header\nsq_stale");
+        CompletionPublisher rangePub = new CompletionPublisher(
+                new android.os.Handler(mContext.getMainLooper()), () -> {}, Language.INTERRUPTION_LEVEL_SLIGHT);
+        lang.requireAutoComplete(new ContentReference(rangeContent), new CharPosition(1, 2), rangePub, new Bundle());
+        rangePub.updateList(true);
+        Shadows.shadowOf(mContext.getMainLooper()).idle();
+        assertEquals(1, rangePub.getItems().size());
+        rangePub.getItems().get(0).performCompletion(editor, rangeContent, 1, 2);
+        assertEquals("import math\n# header\nmath.sqrt", rangeContent.toString());
+    }
+
+    @Test
+    public void crossRepoRestartsServerWhenWorkspaceFoldersUnsupported() throws Exception {
+        mBackend.availableIds.add("python");
+        mBackend.supportsWorkspaceFolders = false;
+        File fileA = new File(mDebRoot, "home/dev/repoX/a.py");
+        File fileB = new File(mDebRoot, "home/dev/repoY/b.py");
+        assertTrue(fileA.getParentFile().mkdirs() || fileA.getParentFile().isDirectory());
+        assertTrue(fileB.getParentFile().mkdirs() || fileB.getParentFile().isDirectory());
+
+        loadOutlineSync(fileA.getAbsolutePath(), "x = 1");
+        FakeServerInstance first = mBackend.lastServerFor("python");
+        assertNotNull(first);
+        assertEquals("file:///home/dev/repoX", first.initializedRootUri);
+
+        loadOutlineSync(fileB.getAbsolutePath(), "y = 2");
+        FakeServerInstance second = mBackend.lastServerFor("python");
+        assertNotNull(second);
+        assertEquals("Server must restart for a new project root without workspace-folder support",
+                2, mBackend.startCount.get());
+        assertTrue(first.stopped.get());
+        assertEquals("file:///home/dev/repoY", second.initializedRootUri);
+    }
+
+    @Test
+    public void saveSyncsContentBeforeDidSaveFlushesToDiskAndHiddenFragmentSkipsOutline() throws Exception {
+        mBackend.availableIds.add("python");
+        File pyFile = new File(mDebRoot, "home/dev/save_proj/app.py");
+        assertTrue(pyFile.getParentFile().mkdirs() || pyFile.getParentFile().isDirectory());
+        try (FileWriter fw = new FileWriter(pyFile)) {
+            fw.write("x = 1\n");
+        }
+
+        CodeOutlineRegistry.clear();
+        CodeOutlineRegistry.register(mManager);
+
+        EditorFragment fragment = EditorFragment.newInstance(pyFile.getAbsolutePath());
+        FragmentActivity activity = Robolectric.buildActivity(FragmentActivity.class).create().start().resume().get();
+        activity.getSupportFragmentManager()
+                .beginTransaction()
+                .add(android.R.id.content, fragment, "editor")
+                .commitNow();
+
+        awaitCondition(() -> mBackend.lastServerFor("python") != null
+                && !mBackend.lastServerFor("python").didOpenUris.isEmpty());
+        FakeServerInstance pyServer = mBackend.lastServerFor("python");
+        assertNotNull(pyServer);
+
+        // Save directly without waiting for 350ms outline debounce -> disk must already be flushed AND didChange must precede didSave.
+        AtomicReference<String> diskContentOnDidSave = new AtomicReference<>();
+        pyServer.onDidSave = () -> {
+            try {
+                diskContentOnDidSave.set(new String(java.nio.file.Files.readAllBytes(pyFile.toPath()),
+                        java.nio.charset.StandardCharsets.UTF_8));
+            } catch (IOException ignored) {}
+        };
+        fragment.saveFileContent(pyFile.getAbsolutePath(), "x = 2\n");
+        awaitCondition(() -> pyServer.didSaveCount.get() == 1);
+
+        assertEquals("x = 2\n", diskContentOnDidSave.get());
+        assertEquals("didChange must precede didSave when saved before debounce",
+                java.util.Arrays.asList("didChange:x = 2\n", "didSave:x = 2\n"), pyServer.syncEventLog);
+
+        // Hide fragment and edit text -> outline dispatch must be skipped while hidden.
+        int callsBeforeHide = pyServer.documentSymbolCalls.get();
+        activity.getSupportFragmentManager().beginTransaction().hide(fragment).commitNow();
+        View fragView = fragment.getView();
+        assertNotNull(fragView);
+        CodeEditor editor = fragView.findViewById(R.id.code_editor);
+        editor.setText("x = 3\n");
+        Shadows.shadowOf(mContext.getMainLooper()).idleFor(java.time.Duration.ofMillis(500));
+        Thread.sleep(50);
+        assertEquals("Hidden editor must not dispatch outline refreshes",
+                callsBeforeHide, pyServer.documentSymbolCalls.get());
+    }
+
+    @Test
+    public void inFlightInstallTracksStatusRejectsDuplicatesAndStartsForegroundService() throws Exception {
+        Robolectric.buildService(TerminalService.class).create().destroy();
+        DatabaseHelper.getInstance(mContext).setEnvInitialized(true);
+        Application app = (Application) mContext.getApplicationContext();
+        Shadows.shadowOf(app).clearStartedServices();
+
+        File htmlFile = new File(mDebRoot, "home/dev/web_install/index.html");
+        assertTrue(htmlFile.getParentFile().mkdirs() || htmlFile.getParentFile().isDirectory());
+        LanguageServerSpec htmlSpec = LanguageServerSpec.forFilePath(htmlFile.getAbsolutePath());
+        assertNotNull(htmlSpec);
+
+        // Calling loadOutline requests TerminalService synchronously on caller thread.
+        loadOutlineSync(htmlFile.getAbsolutePath(), "<h1>hi</h1>");
+        Intent started = Shadows.shadowOf(app).getNextStartedService();
+        assertNotNull("Expected loadOutline to request TerminalService before queuing lane work", started);
+        assertEquals(TerminalService.ACTION_START, started.getAction());
+
+        CountDownLatch installStarted = new CountDownLatch(1);
+        CountDownLatch releaseInstall = new CountDownLatch(1);
+        mBackend.installGate = () -> {
+            installStarted.countDown();
+            try {
+                assertTrue(releaseInstall.await(5, TimeUnit.SECONDS));
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            }
+        };
+
+        CountDownLatch firstDone = new CountDownLatch(1);
+        AtomicBoolean firstOk = new AtomicBoolean(false);
+        mManager.installServer(htmlSpec, (ok, msg) -> {
+            firstOk.set(ok);
+            firstDone.countDown();
+        });
+        assertTrue(installStarted.await(5, TimeUnit.SECONDS));
+
+        // Duplicate install must be rejected immediately while first install is in flight.
+        CountDownLatch dupDone = new CountDownLatch(1);
+        AtomicBoolean dupOk = new AtomicBoolean(true);
+        mManager.installServer(htmlSpec, (ok, msg) -> {
+            dupOk.set(ok);
+            dupDone.countDown();
+        });
+        awaitCondition(() -> dupDone.getCount() == 0);
+        assertFalse("Duplicate install must be rejected", dupOk.get());
+
+        // Outline refresh during install must keep INSTALLING status instead of reverting to NOT_INSTALLED.
+        loadOutlineSync(htmlFile.getAbsolutePath(), "<h1>edited</h1>");
+        assertEquals(LanguageServerManager.ServerState.INSTALLING, mManager.getStatus().state);
+
+        releaseInstall.countDown();
+        awaitCondition(() -> firstDone.getCount() == 0);
+        assertTrue(firstOk.get());
+        assertEquals(1, mBackend.installCount.get());
+    }
+
+    @Test
+    public void terminalServiceExitDoesNotBlockOnBusyLspLane() throws Exception {
+        CountDownLatch laneBlocked = new CountDownLatch(1);
+        CountDownLatch releaseLane = new CountDownLatch(1);
+        ProotProcessManager.getInstance().runInLane("lsp:lifecycle", () -> {
+            laneBlocked.countDown();
+            try {
+                assertTrue(releaseLane.await(5, TimeUnit.SECONDS));
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        assertTrue(laneBlocked.await(5, TimeUnit.SECONDS));
+
+        try {
+            Intent exitIntent = new Intent(mContext, TerminalService.class);
+            exitIntent.setAction(TerminalService.ACTION_EXIT);
+            long startMs = System.currentTimeMillis();
+            Robolectric.buildService(TerminalService.class, exitIntent).create().startCommand(0, 0);
+            long elapsedMs = System.currentTimeMillis() - startMs;
+            assertTrue("ACTION_EXIT must not block main thread behind LSP lane (took " + elapsedMs + "ms)",
+                    elapsedMs < 1500);
+        } finally {
+            releaseLane.countDown();
+        }
     }
 
     private void awaitCondition(java.util.function.BooleanSupplier condition) throws InterruptedException {
@@ -551,9 +755,12 @@ public class LanguageServerManagerTest {
         final Map<String, List<Diagnostic>> diagnosticsBySpecId = new HashMap<>();
         final Map<String, List<CompletionItem>> completionsBySpecId = new HashMap<>();
         final AtomicInteger startCount = new AtomicInteger(0);
+        final AtomicInteger installCount = new AtomicInteger(0);
         final AtomicInteger liveRunning = new AtomicInteger(0);
         final AtomicInteger maxConcurrentRunning = new AtomicInteger(0);
         final Map<String, FakeServerInstance> lastServers = new HashMap<>();
+        volatile boolean supportsWorkspaceFolders = true;
+        volatile Runnable installGate;
 
         InMemoryLspBackend(ExecutorService executor) {
             this.executor = executor;
@@ -588,7 +795,8 @@ public class LanguageServerManagerTest {
             FakeServerInstance serverImpl = new FakeServerInstance(
                     symbolsBySpecId.getOrDefault(spec.id, Collections.emptyList()),
                     diagnosticsBySpecId.getOrDefault(spec.id, Collections.emptyList()),
-                    completionsBySpecId.getOrDefault(spec.id, Collections.emptyList()));
+                    completionsBySpecId.getOrDefault(spec.id, Collections.emptyList()),
+                    supportsWorkspaceFolders);
             lastServers.put(spec.id, serverImpl);
 
             Launcher<LanguageClient> serverLauncher = LSPLauncher.createServerLauncher(
@@ -616,6 +824,11 @@ public class LanguageServerManagerTest {
         @Override
         public ProotProcessManager.CommandResult install(Context context, LanguageServerSpec spec,
                                                          ProcessLogChannel channel) {
+            installCount.incrementAndGet();
+            Runnable gate = installGate;
+            if (gate != null) {
+                gate.run();
+            }
             availableIds.add(spec.id);
             return new ProotProcessManager.CommandResult(0, "installed " + spec.binaryName, "", false);
         }
@@ -625,12 +838,16 @@ public class LanguageServerManagerTest {
         final List<Either<SymbolInformation, DocumentSymbol>> symbols;
         final List<Diagnostic> diagnostics;
         final List<CompletionItem> completions;
+        final boolean supportsWorkspaceFolders;
         volatile LanguageClient clientProxy;
         volatile String initializedRootUri;
+        volatile Runnable onDidSave;
         final List<String> didOpenUris = Collections.synchronizedList(new ArrayList<>());
         final List<Integer> didChangeVersions = Collections.synchronizedList(new ArrayList<>());
         final List<String> didCloseUris = Collections.synchronizedList(new ArrayList<>());
+        final List<String> syncEventLog = Collections.synchronizedList(new ArrayList<>());
         final AtomicInteger didSaveCount = new AtomicInteger(0);
+        final AtomicInteger documentSymbolCalls = new AtomicInteger(0);
         final List<org.eclipse.lsp4j.WorkspaceFoldersChangeEvent> workspaceFolderChanges =
                 Collections.synchronizedList(new ArrayList<>());
         final AtomicBoolean shutdownCalled = new AtomicBoolean(false);
@@ -638,10 +855,12 @@ public class LanguageServerManagerTest {
 
         FakeServerInstance(List<Either<SymbolInformation, DocumentSymbol>> symbols,
                            List<Diagnostic> diagnostics,
-                           List<CompletionItem> completions) {
+                           List<CompletionItem> completions,
+                           boolean supportsWorkspaceFolders) {
             this.symbols = symbols;
             this.diagnostics = diagnostics;
             this.completions = completions;
+            this.supportsWorkspaceFolders = supportsWorkspaceFolders;
         }
 
         @Override
@@ -651,10 +870,12 @@ public class LanguageServerManagerTest {
             caps.setTextDocumentSync(TextDocumentSyncKind.Full);
             caps.setDocumentSymbolProvider(true);
             caps.setCompletionProvider(new CompletionOptions(false, Collections.singletonList(".")));
-            WorkspaceFoldersOptions wsOpts = new WorkspaceFoldersOptions();
-            wsOpts.setSupported(true);
-            wsOpts.setChangeNotifications(true);
-            caps.setWorkspace(new WorkspaceServerCapabilities(wsOpts));
+            if (supportsWorkspaceFolders) {
+                WorkspaceFoldersOptions wsOpts = new WorkspaceFoldersOptions();
+                wsOpts.setSupported(true);
+                wsOpts.setChangeNotifications(true);
+                caps.setWorkspace(new WorkspaceServerCapabilities(wsOpts));
+            }
             return CompletableFuture.completedFuture(new InitializeResult(caps));
         }
 
@@ -689,6 +910,9 @@ public class LanguageServerManagerTest {
         @Override
         public void didChange(DidChangeTextDocumentParams params) {
             didChangeVersions.add(params.getTextDocument().getVersion());
+            String text = params.getContentChanges() != null && !params.getContentChanges().isEmpty()
+                    ? params.getContentChanges().get(0).getText() : "";
+            syncEventLog.add("didChange:" + text);
         }
 
         @Override
@@ -698,11 +922,17 @@ public class LanguageServerManagerTest {
 
         @Override
         public void didSave(DidSaveTextDocumentParams params) {
+            Runnable hook = onDidSave;
+            if (hook != null) {
+                hook.run();
+            }
+            syncEventLog.add("didSave:" + params.getText());
             didSaveCount.incrementAndGet();
         }
 
         @Override
         public CompletableFuture<List<Either<SymbolInformation, DocumentSymbol>>> documentSymbol(DocumentSymbolParams params) {
+            documentSymbolCalls.incrementAndGet();
             return CompletableFuture.completedFuture(symbols);
         }
 

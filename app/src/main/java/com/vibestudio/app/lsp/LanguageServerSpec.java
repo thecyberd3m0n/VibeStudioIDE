@@ -177,7 +177,7 @@ public final class LanguageServerSpec {
                     mapOf("rs", "rust"),
                     Collections.emptyMap(),
                     new String[]{"Cargo.toml"},
-                    "rustup component add rust-analyzer",
+                    null,
                     null),
 
             new LanguageServerSpec(

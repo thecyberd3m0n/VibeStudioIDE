@@ -198,7 +198,9 @@ public class LanguageServerManager implements CodeOutlineProvider {
                     context, "command -v " + spec.binaryName + " >/dev/null 2>&1",
                     null, 5_000, null, null, null);
             boolean found = res.isSuccess();
-            mShellProbeCache.put(spec.id, found);
+            if (!res.timedOut && res.exitCode >= 0) {
+                mShellProbeCache.put(spec.id, found);
+            }
             return found;
         }
 
@@ -246,6 +248,7 @@ public class LanguageServerManager implements CodeOutlineProvider {
     private final List<DiagnosticsListener> mDiagnosticsListeners = new CopyOnWriteArrayList<>();
     private final Map<String, List<Diagnostic>> mDiagnosticsByHostPath = new ConcurrentHashMap<>();
     private final Map<String, Boolean> mBinaryAvailabilityCache = new ConcurrentHashMap<>();
+    private final Set<String> mInstallingSpecIds = ConcurrentHashMap.newKeySet();
     private final AtomicInteger mOutlineRequestSeq = new AtomicInteger(0);
 
     private volatile Context mAppContext;
@@ -286,6 +289,7 @@ public class LanguageServerManager implements CodeOutlineProvider {
         mAppContext = context.getApplicationContext();
         mBackend = backend;
         mBinaryAvailabilityCache.clear();
+        mInstallingSpecIds.clear();
         mDiagnosticsByHostPath.clear();
         mOutlineRequestSeq.set(0);
         updateStatus(ServerState.IDLE, null, null);
@@ -349,6 +353,7 @@ public class LanguageServerManager implements CodeOutlineProvider {
         }
 
         final int seq = mOutlineRequestSeq.incrementAndGet();
+        ProotProcessManager.ensureForegroundService(ctx);
         ProotProcessManager.getInstance().runInLane(LSP_LANE_KEY, () -> {
             if (seq != mOutlineRequestSeq.get()) {
                 return; // Superseded by a newer outline request while queued.
@@ -367,7 +372,11 @@ public class LanguageServerManager implements CodeOutlineProvider {
                 }
             }
             if (!available) {
-                updateStatus(ServerState.NOT_INSTALLED, spec, spec.displayName + " is not installed");
+                if (mInstallingSpecIds.contains(spec.id)) {
+                    updateStatus(ServerState.INSTALLING, spec, "Installing " + spec.displayName + "…");
+                } else {
+                    updateStatus(ServerState.NOT_INSTALLED, spec, spec.displayName + " is not installed");
+                }
                 callback.onOutlineLoaded(Collections.emptyList());
                 return;
             }
@@ -407,9 +416,10 @@ public class LanguageServerManager implements CodeOutlineProvider {
             // Start or reuse the strictly single active language server process.
             LanguageServerSpec currentSpec = mActiveSpec;
             ServerProcess runningProc = mActiveProcess;
-            if (currentSpec != null && currentSpec.id.equals(spec.id)
+            boolean sameServer = currentSpec != null && currentSpec.id.equals(spec.id)
                     && runningProc != null && runningProc.isRunning()
-                    && mActiveServer != null) {
+                    && mActiveServer != null;
+            if (sameServer && (rootUri.equals(mActiveRootUri) || mSupportsWorkspaceFolderChanges)) {
                 updateStatus(ServerState.READY, spec, null);
             } else {
                 stopActiveServerOnLane();
@@ -634,14 +644,18 @@ public class LanguageServerManager implements CodeOutlineProvider {
     /** Sends {@code textDocument/didSave} if {@code filePath} is the currently open document. */
     public void notifyDocumentSaved(@NonNull String filePath, @NonNull String content) {
         Context ctx = mAppContext;
-        if (ctx == null) return;
+        LanguageServerSpec spec = LanguageServerSpec.forFilePath(filePath);
+        if (ctx == null || spec == null) return;
         String docUri = ProotProcessManager.toGuestFileUri(ctx, filePath);
         ProotProcessManager.getInstance().runInLane(LSP_LANE_KEY, () -> {
             LanguageServer server = mActiveServer;
             ServerProcess proc = mActiveProcess;
+            LanguageServerSpec activeSpec = mActiveSpec;
             if (server != null && proc != null && proc.isRunning()
+                    && activeSpec != null && activeSpec.id.equals(spec.id)
                     && docUri.equals(mOpenDocUri)) {
                 try {
+                    syncOpenDocumentOnLane(ctx, spec, filePath, content, server);
                     DidSaveTextDocumentParams params = new DidSaveTextDocumentParams(
                             new TextDocumentIdentifier(docUri), content);
                     server.getTextDocumentService().didSave(params);
@@ -727,27 +741,41 @@ public class LanguageServerManager implements CodeOutlineProvider {
             }
             return;
         }
+        if (!mInstallingSpecIds.add(spec.id)) {
+            if (callback != null) {
+                mMainHandler.post(() -> callback.onCompleted(false, "Already installing " + spec.displayName));
+            }
+            return;
+        }
+        ProotProcessManager.ensureForegroundService(ctx);
         ProotProcessManager.getInstance().runInLane(INSTALL_LANE_KEY, () -> {
-            ProcessLogChannel channel = LogViewerService.getInstance().getOrCreateChannel(LSP_LOG_LABEL, LSP_LOG_DESCRIPTION);
-            updateStatus(ServerState.INSTALLING, spec, "Installing " + spec.displayName + "…");
-            channel.event("Installing " + spec.displayName + " (" + spec.binaryName + ")");
-            ProotProcessManager.CommandResult result = mBackend.install(ctx, spec, channel);
-            mBinaryAvailabilityCache.remove(spec.id);
-            mBackend.clearProbeCache(spec.id);
-            boolean ok = result != null && result.isSuccess();
-            String msg;
-            if (ok) {
-                mBinaryAvailabilityCache.put(spec.id, true);
-                msg = "Installed " + spec.displayName;
-                updateStatus(ServerState.IDLE, spec, msg);
-            } else {
-                msg = (result != null && !result.getCombinedOutput().isEmpty())
-                        ? result.getCombinedOutput()
-                        : "Installation failed";
-                updateStatus(ServerState.NOT_INSTALLED, spec, msg);
+            boolean ok;
+            String msg = "Installation failed";
+            try {
+                ProcessLogChannel channel = LogViewerService.getInstance().getOrCreateChannel(LSP_LOG_LABEL, LSP_LOG_DESCRIPTION);
+                updateStatus(ServerState.INSTALLING, spec, "Installing " + spec.displayName + "…");
+                channel.event("Installing " + spec.displayName + " (" + spec.binaryName + ")");
+                ProotProcessManager.CommandResult result = mBackend.install(ctx, spec, channel);
+                mBinaryAvailabilityCache.remove(spec.id);
+                mBackend.clearProbeCache(spec.id);
+                ok = result != null && result.isSuccess();
+                if (ok) {
+                    mBinaryAvailabilityCache.put(spec.id, true);
+                    msg = "Installed " + spec.displayName;
+                    updateStatus(ServerState.IDLE, spec, msg);
+                } else {
+                    if (result != null && !result.getCombinedOutput().isEmpty()) {
+                        msg = result.getCombinedOutput();
+                    }
+                    updateStatus(ServerState.NOT_INSTALLED, spec, msg);
+                }
+            } finally {
+                mInstallingSpecIds.remove(spec.id);
             }
             if (callback != null) {
-                mMainHandler.post(() -> callback.onCompleted(ok, msg));
+                final boolean finalOk = ok;
+                final String finalMsg = msg;
+                mMainHandler.post(() -> callback.onCompleted(finalOk, finalMsg));
             }
         });
     }

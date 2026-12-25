@@ -22,6 +22,7 @@ import io.github.rosemoe.sora.langs.textmate.registry.ThemeRegistry;
 import io.github.rosemoe.sora.langs.textmate.registry.model.ThemeModel;
 import io.github.rosemoe.sora.langs.textmate.registry.provider.AssetsFileResolver;
 import io.github.rosemoe.sora.text.CharPosition;
+import io.github.rosemoe.sora.text.Content;
 import io.github.rosemoe.sora.text.ContentReference;
 import io.github.rosemoe.sora.util.MyCharacter;
 import io.github.rosemoe.sora.widget.CodeEditor;
@@ -29,6 +30,8 @@ import io.github.rosemoe.sora.widget.schemes.EditorColorScheme;
 import io.github.rosemoe.sora.widget.schemes.SchemeDarcula;
 
 import org.eclipse.lsp4j.InsertReplaceEdit;
+import org.eclipse.lsp4j.InsertTextFormat;
+import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
 import org.eclipse.lsp4j.TextEdit;
 import org.eclipse.lsp4j.jsonrpc.messages.Either;
@@ -87,6 +90,7 @@ public class TextMateManager {
         // Python
         extensionToScopeMap.put("py", "source.python");
         extensionToScopeMap.put("pyw", "source.python");
+        extensionToScopeMap.put("pyi", "source.python");
 
         // C / C++
         extensionToScopeMap.put("c", "source.c");
@@ -96,6 +100,7 @@ public class TextMateManager {
         extensionToScopeMap.put("cc", "source.cpp");
         extensionToScopeMap.put("cxx", "source.cpp");
         extensionToScopeMap.put("hh", "source.cpp");
+        extensionToScopeMap.put("hxx", "source.cpp");
 
         // C#
         extensionToScopeMap.put("cs", "source.cs");
@@ -123,6 +128,7 @@ public class TextMateManager {
         extensionToScopeMap.put("html", "text.html.basic");
         extensionToScopeMap.put("htm", "text.html.basic");
         extensionToScopeMap.put("css", "source.css");
+        extensionToScopeMap.put("less", "source.css");
         extensionToScopeMap.put("scss", "source.css.scss");
         extensionToScopeMap.put("sass", "source.css.scss");
 
@@ -467,29 +473,26 @@ public class TextMateManager {
                             ? item.getInsertText() : label;
                     int replaceLen = prefix.length();
 
+                    Range primaryRange = null;
                     Either<TextEdit, InsertReplaceEdit> edit = item.getTextEdit();
                     if (edit != null) {
-                        Range editRange = null;
-                        String newText = null;
-                        if (edit.isLeft() && edit.getLeft() != null) {
-                            editRange = edit.getLeft().getRange();
-                            newText = edit.getLeft().getNewText();
-                        } else if (edit.isRight() && edit.getRight() != null) {
-                            editRange = edit.getRight().getInsert();
-                            newText = edit.getRight().getNewText();
-                        }
-                        if (editRange != null && newText != null
-                                && editRange.getStart() != null && editRange.getEnd() != null
-                                && editRange.getStart().getLine() == position.line
-                                && editRange.getEnd().getLine() == position.line
-                                && editRange.getStart().getCharacter() <= position.column) {
-                            replaceLen = Math.max(0, position.column - editRange.getStart().getCharacter());
+                        Range r = edit.isLeft() && edit.getLeft() != null ? edit.getLeft().getRange()
+                                : (edit.isRight() && edit.getRight() != null
+                                        ? (edit.getRight().getReplace() != null ? edit.getRight().getReplace() : edit.getRight().getInsert())
+                                        : null);
+                        String newText = edit.isLeft() && edit.getLeft() != null ? edit.getLeft().getNewText()
+                                : (edit.isRight() && edit.getRight() != null ? edit.getRight().getNewText() : null);
+                        if (r != null && r.getStart() != null && r.getEnd() != null && newText != null) {
+                            primaryRange = r;
                             commitText = newText;
+                            if (r.getStart().getLine() == position.line && r.getStart().getCharacter() <= position.column) {
+                                replaceLen = Math.max(0, position.column - r.getStart().getCharacter());
+                            }
                         }
                     }
 
-                    // Strip snippet tabstops if a server ignores snippetSupport=false.
-                    if (commitText.indexOf('$') >= 0) {
+                    // Strip snippet tabstops only for explicit Snippet completions; preserve PlainText literals like $1.
+                    if (item.getInsertTextFormat() == InsertTextFormat.Snippet && commitText.indexOf('$') >= 0) {
                         commitText = SNIPPET_PLACEHOLDER.matcher(commitText).replaceAll("$1");
                         commitText = SNIPPET_TABSTOP.matcher(commitText).replaceAll("");
                     }
@@ -497,7 +500,58 @@ public class TextMateManager {
                     String desc = (item.getDetail() != null && !item.getDetail().trim().isEmpty())
                             ? item.getDetail().trim()
                             : (item.getKind() != null ? item.getKind().name() : null);
-                    SimpleCompletionItem soraItem = new SimpleCompletionItem(label, desc, replaceLen, commitText);
+                    List<TextEdit> additionalEdits = item.getAdditionalTextEdits();
+                    boolean needsRangeApply = primaryRange != null || (additionalEdits != null && !additionalEdits.isEmpty());
+                    final Range finalPrimaryRange = primaryRange;
+                    final String finalCommitText = commitText;
+                    SimpleCompletionItem soraItem = !needsRangeApply
+                            ? new SimpleCompletionItem(label, desc, replaceLen, commitText)
+                            : new SimpleCompletionItem(label, desc, replaceLen, commitText) {
+                                @Override
+                                public void performCompletion(@NonNull CodeEditor editor, @NonNull Content text, int line, int column) {
+                                    List<TextEdit> edits = new ArrayList<>();
+                                    if (finalPrimaryRange != null) {
+                                        Position s = finalPrimaryRange.getStart();
+                                        Position e = finalPrimaryRange.getEnd();
+                                        int endCol = e.getCharacter();
+                                        if (line == position.line && column > position.column && e.getLine() == position.line) {
+                                            endCol += (column - position.column);
+                                        }
+                                        edits.add(new TextEdit(new Range(s, new Position(e.getLine(), endCol)), finalCommitText));
+                                    } else {
+                                        edits.add(new TextEdit(
+                                                new Range(new Position(line, Math.max(0, column - prefixLength)), new Position(line, column)),
+                                                finalCommitText));
+                                    }
+                                    if (additionalEdits != null) {
+                                        for (TextEdit extra : additionalEdits) {
+                                            if (extra != null && extra.getRange() != null
+                                                    && extra.getRange().getStart() != null && extra.getRange().getEnd() != null
+                                                    && extra.getNewText() != null) {
+                                                edits.add(extra);
+                                            }
+                                        }
+                                    }
+                                    // Apply in reverse document order so earlier offsets stay valid.
+                                    edits.sort((a, b) -> {
+                                        int c = Integer.compare(b.getRange().getStart().getLine(), a.getRange().getStart().getLine());
+                                        return c != 0 ? c : Integer.compare(b.getRange().getStart().getCharacter(), a.getRange().getStart().getCharacter());
+                                    });
+                                    text.beginBatchEdit();
+                                    try {
+                                        for (TextEdit te : edits) {
+                                            int maxLine = Math.max(0, text.getLineCount() - 1);
+                                            int sl = Math.max(0, Math.min(te.getRange().getStart().getLine(), maxLine));
+                                            int sc = Math.max(0, Math.min(te.getRange().getStart().getCharacter(), text.getColumnCount(sl)));
+                                            int el = Math.max(0, Math.min(te.getRange().getEnd().getLine(), maxLine));
+                                            int ec = Math.max(0, Math.min(te.getRange().getEnd().getCharacter(), text.getColumnCount(el)));
+                                            text.replace(sl, sc, el, ec, te.getNewText());
+                                        }
+                                    } finally {
+                                        text.endBatchEdit();
+                                    }
+                                }
+                            };
                     CompletionItemKind soraKind = CompletionItemKind.Identifier;
                     if (item.getKind() != null) {
                         try {
