@@ -117,6 +117,11 @@
             <artifactId>gson</artifactId>
             <version>2.11.0</version>
         </dependency>
+        <dependency>
+            <groupId>org.eclipse.lsp4j</groupId>
+            <artifactId>org.eclipse.lsp4j</artifactId>
+            <version>1.0.0</version>
+        </dependency>
         <!-- Android-targeted build (no java.beans); used for SKILL.md / *.agent.md frontmatter -->
         <dependency>
             <groupId>org.yaml</groupId>

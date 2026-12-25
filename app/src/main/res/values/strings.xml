@@ -281,4 +281,14 @@
     <string name="editor_omni_section_outline">CODE OUTLINE</string>
     <string name="editor_omni_section_results">MATCHING SYMBOLS</string>
     <string name="editor_omni_empty">No symbols found in this file</string>
+    <string name="editor_omni_lsp_starting">Starting %1$s…</string>
+    <string name="editor_omni_lsp_not_installed_placeholder">%1$s not installed</string>
+    <string name="editor_omni_lsp_not_installed_empty">%1$s is not installed. Tap Install to enable code outline.</string>
+    <string name="editor_omni_lsp_not_installed_manual">%1$s is not installed in Debian.</string>
+    <string name="editor_omni_lsp_installing">Installing %1$s…</string>
+    <string name="editor_omni_lsp_installing_empty">Installing %1$s in Debian… Check Log Viewer for progress.</string>
+    <string name="editor_omni_lsp_install_action">Install</string>
+    <string name="editor_omni_lsp_install_title">Install %1$s</string>
+    <string name="editor_omni_lsp_install_subtitle">Install language server in Debian for code outline</string>
+    <string name="editor_omni_lsp_install_badge">INSTALL</string>
 </resources>

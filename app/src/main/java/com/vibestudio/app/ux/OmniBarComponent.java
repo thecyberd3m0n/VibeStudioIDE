@@ -44,6 +44,7 @@ public class OmniBarComponent {
         void onQueryChanged(String query);
         void onItemSelected(String itemId);
         default void onQuerySubmitted(String query) {}
+        default boolean onActionClicked() { return false; }
         default void onExpandedChanged(boolean expanded) {}
     }
 
@@ -170,7 +171,12 @@ public class OmniBarComponent {
         }
 
         if (mActionBtn != null) {
-            mActionBtn.setOnClickListener(v -> submitCurrentQuery());
+            mActionBtn.setOnClickListener(v -> {
+                if (mListener != null && mListener.onActionClicked()) {
+                    return;
+                }
+                submitCurrentQuery();
+            });
         }
 
         if (mInputView != null) {
