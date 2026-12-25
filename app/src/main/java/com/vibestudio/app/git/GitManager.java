@@ -52,26 +52,14 @@ public class GitManager {
         return LogViewerService.getInstance().getOrCreateChannel(GIT_SESSION_LABEL, GIT_CHANNEL_DESCRIPTION);
     }
 
-    private static int effectiveTimeout(int timeoutMs) {
-        return timeoutMs > 0 ? timeoutMs : 10000;
-    }
-
     /** Single entry point for every Git command: runs directly via proot; callback runs on the main thread. */
     private void executeAsync(Context context, String gitArgs, File repoDir, int timeoutMs,
-                              ProotProcessManager.CommandCallback callback) {
+                              String laneKey, ProotProcessManager.CommandCallback callback) {
         String fullCommand = formatFullCommand(gitArgs, repoDir);
         String cwd = (repoDir != null && repoDir.isDirectory()) ? repoDir.getAbsolutePath() : null;
         ProotProcessManager.getInstance().runShellCommand(
-                context, fullCommand, cwd, effectiveTimeout(timeoutMs),
-                GIT_SESSION_LABEL, GIT_CHANNEL_DESCRIPTION, callback);
-    }
-
-    public void runGitRawCommandAsync(Context context, String gitArgs, File repoDir, GitCallback callback) {
-        runGitRawCommandAsync(context, gitArgs, repoDir, 10000, callback);
-    }
-
-    public void runGitRawCommandAsync(Context context, String gitArgs, File repoDir, int timeoutMs, GitCallback callback) {
-        executeAsync(context, gitArgs, repoDir, timeoutMs, res -> deliver(res, true, callback));
+                context, fullCommand, cwd, timeoutMs,
+                GIT_SESSION_LABEL, GIT_CHANNEL_DESCRIPTION, laneKey, callback);
     }
 
     public void runGitCommandAsync(Context context, String gitArgs, File repoDir, GitCallback callback) {
@@ -79,25 +67,29 @@ public class GitManager {
     }
 
     public void runGitCommandAsync(Context context, String gitArgs, File repoDir, int timeoutMs, GitCallback callback) {
-        executeAsync(context, gitArgs, repoDir, timeoutMs, res -> deliver(res, false, callback));
+        // Scope the serial lane to the canonical repo root so concurrent mutations never collide on .git/index.lock.
+        String laneKey = "git:global";
+        if (repoDir != null) {
+            File root = findGitRoot(repoDir);
+            File target = root != null ? root : repoDir;
+            try {
+                laneKey = "git:" + target.getCanonicalPath();
+            } catch (Exception ignored) {
+                laneKey = "git:" + target.getAbsolutePath();
+            }
+        }
+        executeAsync(context, gitArgs, repoDir, timeoutMs, laneKey, res -> deliver(res, callback));
     }
 
-    private void deliver(ProotProcessManager.CommandResult res, boolean raw, GitCallback callback) {
+    private void runGitReadCommandAsync(Context context, String gitArgs, File repoDir, int timeoutMs, GitCallback callback) {
+        executeAsync(context, gitArgs, repoDir, timeoutMs, null, res -> deliver(res, callback));
+    }
+
+    private void deliver(ProotProcessManager.CommandResult res, GitCallback callback) {
         if (res == null) {
             if (callback != null) callback.onResult(false, "");
             return;
         }
-        if (raw) {
-            boolean success = res.isSuccess();
-            String output = success ? res.stdout : res.getCombinedOutput();
-            if (!success) {
-                LogViewerService.getInstance().w(TAG, "Git raw command failed (exitCode="
-                        + res.exitCode + "):\n" + sanitizeForLogging(output));
-            }
-            if (callback != null) callback.onResult(success, output);
-            return;
-        }
-
         boolean stderrHasError = res.stderr.contains("fatal:") || res.stderr.contains("error:");
         boolean success = res.isSuccess() && !stderrHasError;
         String rawOutput = success
@@ -118,7 +110,7 @@ public class GitManager {
     /** Local branches first, then remote-tracking ones as "remote/<remote>/<branch>" (remote HEAD aliases are skipped). */
     public void fetchBranches(Context context, File repoDir, GitBranchesCallback callback) {
         String cmd = "for-each-ref --format=\"%(refname)\" refs/heads refs/remotes";
-        runGitCommandAsync(context, cmd, repoDir, (success, output) -> {
+        runGitReadCommandAsync(context, cmd, repoDir, 15000, (success, output) -> {
             List<String> branches = new ArrayList<>();
             if (success && output != null) {
                 for (String line : output.split("\n")) {
@@ -183,8 +175,7 @@ public class GitManager {
     }
 
     public void getFileAtHead(Context context, File repoDir, String filePath, GitCallback callback) {
-        String cmd = "show HEAD:" + filePath;
-        runGitRawCommandAsync(context, cmd, repoDir, callback);
+        getFileAtRevision(context, repoDir, "HEAD", filePath, callback);
     }
 
     public void stageFile(Context context, File repoDir, String filePath, GitCallback callback) {
@@ -222,7 +213,7 @@ public class GitManager {
     public void getLastCommit(Context context, File repoDir, GitCommitCallback callback) {
         String cmd = "git log -1 --format=\"" + COMMIT_FORMAT + "\" 2>/dev/null ; "
                 + "echo \"LCREMOTE<|>$(git remote get-url origin 2>/dev/null)\"";
-        executeAsync(context, cmd, repoDir, 10000, res -> {
+        executeAsync(context, cmd, repoDir, 10000, null, res -> {
             List<GitCommit> commits = new ArrayList<>();
             if (res != null && res.isSuccess()) {
                 String output = trimEdgesPreservingIndent(res.stdout);
@@ -240,7 +231,7 @@ public class GitManager {
     public void getCommitLog(Context context, File repoDir, String ref, int skip, int count, CommitLogCallback callback) {
         String cmd = "git log " + (ref != null ? quotePath(ref) + " " : "") + "--skip=" + skip + " -n " + count
                 + " --format=\"" + COMMIT_FORMAT + "\" -- 2>/dev/null";
-        executeAsync(context, cmd, repoDir, 20000, res -> {
+        executeAsync(context, cmd, repoDir, 20000, null, res -> {
             boolean ok = res != null && res.isSuccess();
             callback.onResult(ok, ok ? parseCommitRecords(trimEdgesPreservingIndent(res.stdout), "") : new ArrayList<>());
         });
@@ -254,7 +245,7 @@ public class GitManager {
         }
         String show = "git --no-pager -c core.quotepath=off show --first-parent --no-renames --format= ";
         String cmd = show + "--numstat " + hash + " ; echo \"CFSTATUS<|>\" ; " + show + "--name-status " + hash;
-        executeAsync(context, cmd, repoDir, 20000, res -> {
+        executeAsync(context, cmd, repoDir, 20000, null, res -> {
             List<GitFileStatus> files = new ArrayList<>();
             if (res == null || !res.isSuccess()) {
                 callback.onResult(false, files);
@@ -291,9 +282,9 @@ public class GitManager {
 
     /** File content at a revision; returns exact raw bytes from stdout when git exits 0. */
     public void getFileAtRevision(Context context, File repoDir, String rev, String filePath, GitCallback callback) {
-        executeAsync(context, "show " + quotePath(rev + ":" + filePath), repoDir, 10000, res -> {
+        executeAsync(context, "show " + quotePath(rev + ":" + filePath), repoDir, 10000, null, res -> {
             boolean ok = res != null && res.isSuccess();
-            callback.onResult(ok, ok ? res.stdout : "");
+            if (callback != null) callback.onResult(ok, ok ? res.stdout : "");
         });
     }
 
@@ -313,7 +304,7 @@ public class GitManager {
     }
 
     public void stashList(Context context, File repoDir, GitCallback callback) {
-        runGitCommandAsync(context, "stash list", repoDir, callback);
+        runGitReadCommandAsync(context, "stash list", repoDir, 15000, callback);
     }
 
     /** @param action "pop", "apply" or "drop" */
@@ -349,7 +340,7 @@ public class GitManager {
             if (callback != null) callback.onStateUpdated(null);
             return;
         }
-        runGitCommandAsync(context, getRefreshRepositoryStateCommand(), root, (success, output) -> {
+        runGitReadCommandAsync(context, getRefreshRepositoryStateCommand(), root, 20000, (success, output) -> {
             GitRepositoryState state = parseRepositoryState(root, success ? output : "");
             if (callback != null) callback.onStateUpdated(state);
         });
@@ -374,11 +365,11 @@ public class GitManager {
                 "GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND=\"${GIT_SSH_COMMAND:-ssh} -o BatchMode=yes -o ConnectTimeout=10\" " +
                 "git --no-pager -c http.lowSpeedLimit=1 -c http.lowSpeedTime=10 fetch --prune --quiet; " +
                 "else echo NO_REMOTE; fi )";
-        runGitCommandAsync(context, cmd, root, 20000, (success, output) -> {
+        executeAsync(context, cmd, root, 20000, "git-fetch:" + repoPath, res -> deliver(res, (success, output) -> {
             mFetchingRepos.remove(repoPath);
             boolean noRemote = success && "NO_REMOTE".equals(output != null ? output.trim() : "");
             if (callback != null) callback.onResult(success && !noRemote, noRemote ? "" : output);
-        });
+        }));
     }
 
     public void initRepository(Context context, File repoDir, GitCallback callback) {

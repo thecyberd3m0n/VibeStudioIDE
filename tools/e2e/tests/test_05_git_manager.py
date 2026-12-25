@@ -12,6 +12,7 @@ from android_e2e import (
     LogcatWatcher,
     SkipTest,
     e2e_test,
+    inspect_service,
     inspect_top_activity,
 )
 
@@ -104,8 +105,12 @@ def _run_git_manager_e2e(dev: AdbDevice, cfg: dict[str, Any]) -> dict[str, Any]:
         assert "READY" in ready, f"Timed out waiting for git test repo setup; got: {ready!r}"
         dev.run("shell", f"run-as {shlex.quote(app_id)} rm -f {shlex.quote(repo_rel + '/.e2e_ready')} files/debian-fs/home/dev/.e2e_git_setup.sh", timeout=15.0)
 
-        # 2. Open Files tab, enter e2e_git_repo, and open Git Status bar
-        dev.tap_node(timeout=8.0, short_id="btn_launcher_container")
+        # 2. Cold relaunch so Terminal is NOT open, then open Files -> e2e_git_repo -> Git Status
+        #    (verifies GitManager starts TerminalService FGS on its own without opening Terminal).
+        top = _cold_launch(dev, cfg, settle_s=2.5)
+        assert "MainActivity" in top, f"Expected MainActivity on relaunch, got: {top}"
+        if not dev.find_nodes(short_id="btn_launch_files"):
+            dev.tap_node(timeout=8.0, short_id="btn_launcher_container")
         dev.tap_node(timeout=10.0, short_id="btn_launch_files")
         dev.wait_for_node(timeout=10.0, short_id="tv_current_path")
 
@@ -153,20 +158,28 @@ def _run_git_manager_e2e(dev: AdbDevice, cfg: dict[str, Any]) -> dict[str, Any]:
         dev.keyevent("KEYCODE_BACK")
         dev.wait_for_node(timeout=15.0, short_id="et_commit_message")
 
-        # 5. Stage all changes and commit
-        stage_all = _wait_for_text(
+        # 5. Rapidly tap individual "+" stage buttons back-to-back to verify repo-lane serialization
+        #    avoids .git/index.lock races, then verify both files end up under STAGED CHANGES (2).
+        plus_buttons = _wait_for_text(
             dev,
-            "Stage all changes button",
-            lambda nodes: next((n for n in nodes if (n.content_desc or "") == "Stage all changes"), None),
+            "two per-file stage (+) buttons",
+            lambda nodes: [n for n in nodes if (n.text or "").strip() == "+" and (n.content_desc or "") != "Stage all changes"]
+            if len([n for n in nodes if (n.text or "").strip() == "+" and (n.content_desc or "") != "Stage all changes"]) >= 2
+            else None,
             timeout_s=15.0,
         )
-        dev.tap(*stage_all.center)
+        dev.tap(*plus_buttons[0].center)
+        dev.tap(*plus_buttons[1].center)
         _wait_for_text(
             dev,
-            "STAGED CHANGES section",
-            lambda nodes: next((n for n in nodes if "STAGED CHANGES" in (n.text or "")), None),
-            timeout_s=15.0,
+            "STAGED CHANGES (2) section",
+            lambda nodes: next((n for n in nodes if "STAGED CHANGES (2)" in (n.text or "")), None),
+            timeout_s=20.0,
         )
+
+        # Verify TerminalService FGS was started by GitManager without opening Terminal
+        svc = inspect_service(dev, app_id, "com.vibestudio.app.service.TerminalService")
+        assert svc.is_running, f"Expected TerminalService running after Git commands without Terminal: {svc}"
 
         et_msg = dev.wait_for_node(timeout=10.0, short_id="et_commit_message")
         dev.tap(*et_msg.center)
@@ -205,12 +218,12 @@ def _run_git_manager_e2e(dev: AdbDevice, cfg: dict[str, Any]) -> dict[str, Any]:
         dev.tap_node(timeout=10.0, short_id="btn_git_back")
         dev.wait_for_node(timeout=10.0, short_id="et_commit_message")
 
-        # 7. Verify fetchBranches via branch selector
+        # 7. Verify fetchBranches via actual branch dialog title and current branch row
         dev.tap_node(timeout=10.0, short_id="ll_branch_selector")
         _wait_for_text(
             dev,
-            "main branch in branch selector",
-            lambda nodes: next((n for n in nodes if (n.text or "").strip() in ("main", "✓ main", "* main") or "main" in (n.text or "")), None),
+            "branch dialog row '✓ main (current)'",
+            lambda nodes: next((n for n in nodes if (n.text or "").strip() == "✓ main (current)"), None),
             timeout_s=15.0,
         )
         dev.keyevent("KEYCODE_BACK")

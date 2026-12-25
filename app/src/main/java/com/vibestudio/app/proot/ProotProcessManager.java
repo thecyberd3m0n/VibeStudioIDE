@@ -21,18 +21,28 @@ import java.io.OutputStream;
 import java.lang.reflect.Field;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Unified execution engine for non-PTY Linux processes running inside the bundled Debian rootfs
@@ -185,6 +195,14 @@ public class ProotProcessManager {
         }
     }
 
+    private static final Object SHIM_LOCK = new Object();
+    private static final AtomicLong SHIM_SEQ = new AtomicLong(0);
+
+    private static final class SerialLane {
+        final Deque<Runnable> queue = new ArrayDeque<>();
+        boolean running;
+    }
+
     private final ExecutorService mExecutor = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "ProotCmdWorker");
         t.setDaemon(true);
@@ -194,6 +212,7 @@ public class ProotProcessManager {
     private final Set<ManagedProotProcess> mActiveDaemons = Collections.synchronizedSet(new HashSet<>());
     private final Set<Process> mRunningOneShots = Collections.synchronizedSet(new HashSet<>());
     private final Map<String, AtomicInteger> mChannelActiveCounts = new ConcurrentHashMap<>();
+    private final Map<String, SerialLane> mSerialLanes = new HashMap<>();
 
     private ProotProcessManager() {}
 
@@ -208,14 +227,29 @@ public class ProotProcessManager {
 
     /**
      * proot links against libtalloc.so.2, but Android only extracts lib*.so; expose it through a symlink dir on
-     * LD_LIBRARY_PATH. The nativeLibraryDir moves on every APK reinstall, so recreate the symlink each launch.
+     * LD_LIBRARY_PATH. Uses a fast {@code readSymbolicLink} check plus atomic temp-symlink move so concurrent
+     * launches never collide with {@code EEXIST} or observe a missing library.
      */
     public static File prepareProotShim(Context context) throws Exception {
-        File shim = new File(context.getApplicationContext().getFilesDir(), "proot-shim");
-        shim.mkdirs();
-        File talloc = new File(shim, "libtalloc.so.2");
-        talloc.delete();
-        Os.symlink(new File(context.getApplicationInfo().nativeLibraryDir, "libtalloc.so").getPath(), talloc.getPath());
+        Context appCtx = context.getApplicationContext();
+        File shim = new File(appCtx.getFilesDir(), "proot-shim");
+        if (!shim.isDirectory() && !shim.mkdirs() && !shim.isDirectory()) {
+            throw new IOException("Failed to create proot shim directory: " + shim);
+        }
+        Path talloc = new File(shim, "libtalloc.so.2").toPath();
+        Path targetPath = Paths.get(new File(appCtx.getApplicationInfo().nativeLibraryDir, "libtalloc.so").getPath());
+        try { if (targetPath.equals(Files.readSymbolicLink(talloc))) return shim; } catch (Throwable ignored) {}
+        synchronized (SHIM_LOCK) {
+            try { if (targetPath.equals(Files.readSymbolicLink(talloc))) return shim; } catch (Throwable ignored) {}
+            Path tmpLink = new File(shim, ".libtalloc.so.2." + SHIM_SEQ.incrementAndGet()).toPath();
+            try {
+                Files.createSymbolicLink(tmpLink, targetPath);
+                Files.move(tmpLink, talloc, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (Throwable t) {
+                try { Files.deleteIfExists(tmpLink); } catch (Throwable ignored) {}
+                throw t;
+            }
+        }
         return shim;
     }
 
@@ -401,55 +435,114 @@ public class ProotProcessManager {
         return args;
     }
 
+    // --- Serialized Execution Lanes (Shared Concurrency Primitive) ---
+
+    /**
+     * Executes {@code task} asynchronously on the shared worker pool. When {@code laneKey} is non-empty,
+     * tasks sharing the same key execute strictly FIFO one at a time (e.g. per-repository Git mutations,
+     * single-process LSP lifecycle transitions, or package installs), while different keys run concurrently.
+     */
+    public void runInLane(String laneKey, Runnable task) {
+        if (task == null) return;
+        if (laneKey == null || laneKey.isEmpty()) {
+            mExecutor.execute(task);
+            return;
+        }
+        boolean shouldSchedule;
+        synchronized (mSerialLanes) {
+            SerialLane lane = mSerialLanes.get(laneKey);
+            if (lane == null) {
+                lane = new SerialLane();
+                mSerialLanes.put(laneKey, lane);
+            }
+            lane.queue.addLast(task);
+            shouldSchedule = !lane.running;
+            if (shouldSchedule) {
+                lane.running = true;
+            }
+        }
+        if (shouldSchedule) {
+            mExecutor.execute(() -> {
+                while (true) {
+                    Runnable next;
+                    synchronized (mSerialLanes) {
+                        SerialLane lane = mSerialLanes.get(laneKey);
+                        if (lane == null || lane.queue.isEmpty()) {
+                            mSerialLanes.remove(laneKey);
+                            return;
+                        }
+                        next = lane.queue.removeFirst();
+                    }
+                    try {
+                        next.run();
+                    } catch (Throwable t) {
+                        LogViewerService.getInstance().e(TAG, "Unhandled error in serial lane '" + laneKey + "'", t);
+                    }
+                }
+            });
+        }
+    }
+
+    /** Runs {@code task} synchronously in strict FIFO order with other work on {@code laneKey}. */
+    public <T> T runInLaneSync(String laneKey, Callable<T> task) throws Exception {
+        if (laneKey == null || laneKey.isEmpty()) {
+            return task.call();
+        }
+        FutureTask<T> future = new FutureTask<>(task);
+        runInLane(laneKey, future);
+        try {
+            return future.get();
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof Exception) throw (Exception) cause;
+            if (cause instanceof Error) throw (Error) cause;
+            throw new RuntimeException(cause);
+        }
+    }
+
+    private static void ensureForegroundService(Context context) {
+        if (context == null) return;
+        try {
+            if (DatabaseHelper.getInstance(context).isEnvInitialized()) {
+                TerminalService.start(context);
+            }
+        } catch (Throwable ignored) {}
+    }
+
     // --- One-Shot Command Execution ---
 
-    /** Runs a shell command as {@code dev} on a background thread and delivers the result on the main thread. */
+    /**
+     * Runs a shell command as {@code dev} on a background thread, optionally serialized FIFO on {@code laneKey}
+     * (pass {@code null} for concurrent execution), and delivers the result on the main thread. Starts
+     * {@link TerminalService} synchronously on the caller thread to retain wake-lock protection after backgrounding.
+     */
     public void runShellCommand(Context context, String shellCommand, String cwd, int timeoutMs,
-                                String logLabel, String logDescription, CommandCallback callback) {
-        mExecutor.execute(() -> {
-            CommandResult result = runShellCommandSync(context, shellCommand, cwd, timeoutMs, logLabel, logDescription);
+                                String logLabel, String logDescription, String laneKey, CommandCallback callback) {
+        ensureForegroundService(context);
+        runInLane(laneKey, () -> {
+            CommandResult result = executeShellCommand(context, shellCommand, cwd, timeoutMs, logLabel, logDescription);
             if (callback != null) {
                 mMainHandler.post(() -> callback.onResult(result));
             }
         });
     }
 
-    /** Runs a shell command as {@code dev} synchronously on the calling thread with non-blocking stream draining. */
+    /**
+     * Runs a shell command as {@code dev} synchronously with non-blocking stream draining, optionally serialized
+     * FIFO on {@code laneKey} (pass {@code null} for immediate execution on the calling thread).
+     */
     public CommandResult runShellCommandSync(Context context, String shellCommand, String cwd, int timeoutMs,
-                                             String logLabel, String logDescription) {
-        if (context == null || shellCommand == null || shellCommand.isEmpty()) {
-            return new CommandResult(-1, "", "Invalid context or command", false);
+                                             String logLabel, String logDescription, String laneKey) {
+        ensureForegroundService(context);
+        try {
+            return runInLaneSync(laneKey, () ->
+                    executeShellCommand(context, shellCommand, cwd, timeoutMs, logLabel, logDescription));
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            return new CommandResult(-1, "", "Interrupted waiting for lane " + laneKey, false);
+        } catch (Exception e) {
+            return new CommandResult(-1, "", e.getMessage() != null ? e.getMessage() : e.toString(), false);
         }
-        ProcessLogChannel channel = logLabel != null
-                ? LogViewerService.getInstance().getOrCreateChannel(logLabel, logDescription)
-                : null;
-        if (!DatabaseHelper.getInstance(context).isEnvInitialized()) {
-            if (channel != null) channel.event("Environment not initialized; skipped: " + SessionLogger.redact(shellCommand));
-            return new CommandResult(-1, "", "Debian environment is not initialized", false);
-        }
-
-        String guestCwd = resolveGuestCwd(context, cwd);
-        String[] guestCmd = new String[]{"/bin/su", "-m", "-s", "/bin/bash", "dev", "--", "-c", shellCommand};
-        return runDirectCommandSync(context, guestCwd, guestCmd, shellCommand, timeoutMs, channel);
-    }
-
-    /** Runs an argv command directly as {@code dev} (via {@code exec "$@"}) synchronously. */
-    public CommandResult runCommandSync(Context context, String[] argv, String cwd, int timeoutMs,
-                                        String logLabel, String logDescription) {
-        if (context == null || argv == null || argv.length == 0) {
-            return new CommandResult(-1, "", "Invalid context or command", false);
-        }
-        ProcessLogChannel channel = logLabel != null
-                ? LogViewerService.getInstance().getOrCreateChannel(logLabel, logDescription)
-                : null;
-        if (!DatabaseHelper.getInstance(context).isEnvInitialized()) {
-            if (channel != null) channel.event("Environment not initialized");
-            return new CommandResult(-1, "", "Debian environment is not initialized", false);
-        }
-
-        String guestCwd = resolveGuestCwd(context, cwd);
-        String[] guestCmd = wrapAsDevExec(argv);
-        return runDirectCommandSync(context, guestCwd, guestCmd, String.join(" ", argv), timeoutMs, channel);
     }
 
     /**
@@ -491,10 +584,15 @@ public class ProotProcessManager {
         if (!DatabaseHelper.getInstance(context).isEnvInitialized()) {
             throw new IllegalStateException("Cannot start proot process before environment initialization");
         }
+        TerminalService.start(context);
         String guestCwd = resolveGuestCwd(context, cwd);
+        String[] devExec = new String[argv.length + 9];
+        System.arraycopy(new String[]{"/bin/su", "-m", "-s", "/bin/bash", "dev", "--", "-c", "exec \"$@\"", "_"}, 0, devExec, 0, 9);
+        System.arraycopy(argv, 0, devExec, 9, argv.length);
+
         List<String> fullCmd = new ArrayList<>();
         fullCmd.add(getProotBinaryPath(context));
-        fullCmd.addAll(buildProotArgs(context, guestCwd, false, "dumb", wrapAsDevExec(argv)));
+        fullCmd.addAll(buildProotArgs(context, guestCwd, false, "dumb", devExec));
 
         ProcessBuilder pb = new ProcessBuilder(fullCmd);
         pb.environment().putAll(buildProotEnv(context));
@@ -509,7 +607,6 @@ public class ProotProcessManager {
         Process process = pb.start();
         ManagedProotProcess managed = new ManagedProotProcess(process, guestCwd, channel);
         mActiveDaemons.add(managed);
-        TerminalService.start(context);
         return managed;
     }
 
@@ -539,31 +636,43 @@ public class ProotProcessManager {
 
     // --- Internal Execution Engine ---
 
-    private CommandResult runDirectCommandSync(Context context, String guestCwd,
-                                               String[] guestCmd, String displayCommand,
-                                               int timeoutMs, ProcessLogChannel channel) {
+    private CommandResult executeShellCommand(Context context, String shellCommand, String cwd, int timeoutMs,
+                                              String logLabel, String logDescription) {
+        if (context == null || shellCommand == null || shellCommand.isEmpty()) {
+            return new CommandResult(-1, "", "Invalid context or command", false);
+        }
+        ProcessLogChannel channel = logLabel != null
+                ? LogViewerService.getInstance().getOrCreateChannel(logLabel, logDescription)
+                : null;
+        if (!DatabaseHelper.getInstance(context).isEnvInitialized()) {
+            if (channel != null) channel.event("Environment not initialized; skipped: " + SessionLogger.redact(shellCommand));
+            return new CommandResult(-1, "", "Debian environment is not initialized", false);
+        }
+
+        String guestCwd = resolveGuestCwd(context, cwd);
         int effectiveTimeout = timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_MS;
         long startMs = System.currentTimeMillis();
         if (channel != null) {
-            channel.command(displayCommand);
+            channel.command(shellCommand);
         }
 
         Process process;
         try {
             List<String> fullCmd = new ArrayList<>();
             fullCmd.add(getProotBinaryPath(context));
-            fullCmd.addAll(buildProotArgs(context, guestCwd, false, "dumb", guestCmd));
+            fullCmd.addAll(buildProotArgs(context, guestCwd, false, "dumb",
+                    "/bin/su", "-m", "-s", "/bin/bash", "dev", "--", "-c", shellCommand));
 
             ProcessBuilder pb = new ProcessBuilder(fullCmd);
             pb.environment().putAll(buildProotEnv(context));
             process = pb.start();
         } catch (Throwable t) {
-            LogViewerService.getInstance().e(TAG, "Failed to start proot command: " + SessionLogger.redact(displayCommand), t);
+            LogViewerService.getInstance().e(TAG, "Failed to start proot command: " + SessionLogger.redact(shellCommand), t);
             if (channel != null) channel.event("Failed to start process", t);
             return new CommandResult(-1, "", t.getMessage() != null ? t.getMessage() : t.toString(), false);
         }
 
-        return executeProcessWithTimeout(process, guestCwd, displayCommand, effectiveTimeout, startMs, channel);
+        return executeProcessWithTimeout(process, guestCwd, shellCommand, effectiveTimeout, startMs, channel);
     }
 
     /**
@@ -582,69 +691,58 @@ public class ProotProcessManager {
             channel.setProcessState(true, pid, cwd);
         }
 
-        // Close stdin immediately so non-interactive commands get EOF instead of blocking for input.
         try {
-            process.getOutputStream().close();
-        } catch (IOException ignored) {}
+            // Close stdin immediately so non-interactive commands get EOF instead of blocking for input.
+            try { process.getOutputStream().close(); } catch (IOException ignored) {}
 
-        ByteArrayOutputStream stdoutBuf = new ByteArrayOutputStream();
-        ByteArrayOutputStream stderrBuf = new ByteArrayOutputStream();
+            ByteArrayOutputStream stdoutBuf = new ByteArrayOutputStream();
+            ByteArrayOutputStream stderrBuf = new ByteArrayOutputStream();
 
-        Thread stdoutReader = new Thread(() -> drainStream(process.getInputStream(), stdoutBuf, channel, false),
-                "ProotOut-" + pid);
-        Thread stderrReader = new Thread(() -> drainStream(process.getErrorStream(), stderrBuf, channel, true),
-                "ProotErr-" + pid);
-        stdoutReader.setDaemon(true);
-        stderrReader.setDaemon(true);
-        stdoutReader.start();
-        stderrReader.start();
+            Thread stdoutReader = new Thread(() -> drainStream(process.getInputStream(), stdoutBuf, channel, false),
+                    "ProotOut-" + pid);
+            Thread stderrReader = new Thread(() -> drainStream(process.getErrorStream(), stderrBuf, channel, true),
+                    "ProotErr-" + pid);
+            stdoutReader.setDaemon(true);
+            stderrReader.setDaemon(true);
+            stdoutReader.start();
+            stderrReader.start();
 
-        boolean finished;
-        try {
-            finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS);
-        } catch (InterruptedException ie) {
-            Thread.currentThread().interrupt();
-            finished = false;
-        }
+            boolean finished;
+            try {
+                finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                finished = false;
+            }
 
-        long elapsed = System.currentTimeMillis() - startMs;
-        if (!finished) {
-            process.destroyForcibly();
-            stdoutReader.interrupt();
-            stderrReader.interrupt();
-            joinQuietly(stdoutReader, 500);
-            joinQuietly(stderrReader, 500);
-            finishChannelState(channel, activeCounter, cwd);
-
-            String msg = "Command timed out after " + elapsed + "ms: " + SessionLogger.redact(displayCommand);
-            if (channel != null) channel.exit(msg);
-            LogViewerService.getInstance().w(TAG, msg);
-            mRunningOneShots.remove(process);
+            long elapsed = System.currentTimeMillis() - startMs;
+            if (!finished) {
+                process.destroyForcibly();
+                stdoutReader.interrupt();
+                stderrReader.interrupt();
+            }
+            long joinMs = finished ? 2000 : 500;
+            for (Thread reader : new Thread[]{stdoutReader, stderrReader}) {
+                try { reader.join(joinMs); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+            }
 
             String outStr = new String(stdoutBuf.toByteArray(), StandardCharsets.UTF_8);
             String errStr = new String(stderrBuf.toByteArray(), StandardCharsets.UTF_8);
-            if (errStr.isEmpty()) errStr = "Command timed out";
-            return new CommandResult(-1, outStr, errStr, true);
-        }
+            if (!finished) {
+                String msg = "Command timed out after " + elapsed + "ms: " + SessionLogger.redact(displayCommand);
+                if (channel != null) channel.exit(msg);
+                LogViewerService.getInstance().w(TAG, msg);
+                return new CommandResult(-1, outStr, errStr.isEmpty() ? "Command timed out" : errStr, true);
+            }
 
-        joinQuietly(stdoutReader, 2000);
-        joinQuietly(stderrReader, 2000);
-        mRunningOneShots.remove(process);
-        finishChannelState(channel, activeCounter, cwd);
-
-        int exitCode = process.exitValue();
-        if (channel != null) {
-            channel.exit("exit=" + exitCode + " (" + elapsed + "ms)");
-        }
-
-        String outStr = new String(stdoutBuf.toByteArray(), StandardCharsets.UTF_8);
-        String errStr = new String(stderrBuf.toByteArray(), StandardCharsets.UTF_8);
-        return new CommandResult(exitCode, outStr, errStr, false);
-    }
-
-    private static void finishChannelState(ProcessLogChannel channel, AtomicInteger activeCounter, String cwd) {
-        if (channel != null && activeCounter != null) {
-            if (activeCounter.decrementAndGet() <= 0) {
+            int exitCode = process.exitValue();
+            if (channel != null) {
+                channel.exit("exit=" + exitCode + " (" + elapsed + "ms)");
+            }
+            return new CommandResult(exitCode, outStr, errStr, false);
+        } finally {
+            mRunningOneShots.remove(process);
+            if (channel != null && activeCounter != null && activeCounter.decrementAndGet() <= 0) {
                 activeCounter.set(0);
                 channel.setProcessState(false, -1, cwd);
             }
@@ -670,29 +768,6 @@ public class ProotProcessManager {
         } finally {
             try { in.close(); } catch (IOException ignored) {}
         }
-    }
-
-    private static void joinQuietly(Thread t, long timeoutMs) {
-        try {
-            t.join(timeoutMs);
-        } catch (InterruptedException ie) {
-            Thread.currentThread().interrupt();
-        }
-    }
-
-    private static String[] wrapAsDevExec(String[] argv) {
-        String[] wrapped = new String[argv.length + 9];
-        wrapped[0] = "/bin/su";
-        wrapped[1] = "-m";
-        wrapped[2] = "-s";
-        wrapped[3] = "/bin/bash";
-        wrapped[4] = "dev";
-        wrapped[5] = "--";
-        wrapped[6] = "-c";
-        wrapped[7] = "exec \"$@\"";
-        wrapped[8] = "_";
-        System.arraycopy(argv, 0, wrapped, 9, argv.length);
-        return wrapped;
     }
 
     private static int extractPid(Process process) {
