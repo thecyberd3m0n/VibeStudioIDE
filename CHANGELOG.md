@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.18]
+### Fixed
+- **TypeScript Language Server Installation**: Pinned `typescript@6` and `typescript-language-server@6` in `LanguageServerSpec` so on-demand installation provides `lib/tsserver.js` instead of pulling `typescript@7` (which breaks `typescript-language-server` initialization).
+
 ## [0.4.17]
 ### Added
 - **Language Server Protocol (LSP) Integration**: Added `LanguageServerManager` and a declarative `LanguageServerSpec` registry (powered by Eclipse LSP4J) supporting Python, TypeScript/JavaScript, HTML, CSS/SCSS, JSON, C/C++, Shell, YAML, Go, Rust, PHP, Java, and Kotlin, bringing LSP-backed code outline symbols, auto-completion, live diagnostics, and on-demand language server installation prompts directly into `EditorFragment` and `TextMateManager`.
