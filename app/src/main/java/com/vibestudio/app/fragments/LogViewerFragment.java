@@ -26,11 +26,10 @@ import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.termux.terminal.TerminalSession;
 import com.vibestudio.app.R;
 import com.vibestudio.app.git.GitManager;
+import com.vibestudio.app.logging.ProcessLogChannel;
 import com.vibestudio.app.service.LogViewerService;
-import com.vibestudio.app.logging.SessionLogger;
 import com.vibestudio.app.util.FontUtils;
 import com.vibestudio.app.view.LogLineAdapter;
 import com.vibestudio.app.view.LogSelectionController;
@@ -38,7 +37,7 @@ import com.vibestudio.app.view.LogSelectionController;
 import java.util.ArrayList;
 import java.util.List;
 
-public class LogViewerFragment extends Fragment implements LogViewerService.OnLogListener, SessionLogger.Listener {
+public class LogViewerFragment extends Fragment implements LogViewerService.OnLogListener, ProcessLogChannel.Listener {
 
     private static final int MATCH_PARENT = ViewGroup.LayoutParams.MATCH_PARENT;
     private static final int WRAP_CONTENT = ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -65,7 +64,7 @@ public class LogViewerFragment extends Fragment implements LogViewerService.OnLo
     private Mode mCurrentMode = Mode.PROCESS_LIST;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private LogViewerService mLogService;
-    private SessionLogger mCurrentChannel;
+    private ProcessLogChannel mCurrentChannel;
 
     @Nullable
     @Override
@@ -165,16 +164,11 @@ public class LogViewerFragment extends Fragment implements LogViewerService.OnLo
         addProcessCard(context, "Global Logcat", "System & app stdout/stderr (~10KB max)",
                 globalPid, globalPath, true, () -> openLogDetail(Mode.GLOBAL_LOGCAT));
 
-        // 2. One entry per managed PTY session; GitManager registers its channel on first use.
+        // 2. Managed Linux process channels (PTYs, Git subprocesses, language servers, etc.)
         GitManager.getInstance().getGitLogger();
-        for (SessionLogger channel : mLogService.getChannels()) {
-            boolean isGit = GitManager.GIT_SESSION_LABEL.equals(channel.getLabel());
-            TerminalSession session = isGit ? GitManager.getInstance().getGitSession() : null;
-            boolean running = session != null && session.isRunning();
-            int pid = running ? session.getPid() : -1;
-            String cwd = session != null && session.getCwd() != null ? session.getCwd() : "N/A";
-            addProcessCard(context, channel.getLabel(), "PTY stdin/stdout and command log",
-                    pid, cwd, running, () -> {
+        for (ProcessLogChannel channel : mLogService.getProcessChannels()) {
+            addProcessCard(context, channel.getLabel(), channel.getDescription(),
+                    channel.getPid(), channel.getCwd(), channel.isActive(), () -> {
                         mCurrentChannel = channel;
                         openLogDetail(Mode.SESSION_CHANNEL);
                     });

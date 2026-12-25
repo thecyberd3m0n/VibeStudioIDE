@@ -10,14 +10,10 @@ import com.vibestudio.app.git.models.GitCommit;
 import com.vibestudio.app.git.models.GitFileStatus;
 import com.vibestudio.app.git.models.GitRepositoryState;
 import android.content.Context;
-import android.os.Handler;
-import android.os.Looper;
 
-import com.termux.terminal.TerminalSession;
-import com.vibestudio.app.logging.CrashHandler;
 import com.vibestudio.app.logging.SessionLogger;
+import com.vibestudio.app.proot.ProotProcessManager;
 import com.vibestudio.app.service.LogViewerService;
-import com.vibestudio.app.terminal.TerminalSessionManager;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -35,10 +31,10 @@ import java.util.concurrent.ConcurrentHashMap;
 public class GitManager {
 
     private static final String TAG = "GitManager";
-    public static final String GIT_SESSION_LABEL = "Git Session PTY Manager";
+    public static final String GIT_SESSION_LABEL = "Git Process Manager";
+    private static final String GIT_CHANNEL_DESCRIPTION = "Direct proot Git commands (stdout/stderr)";
     private static GitManager sInstance;
 
-    private volatile TerminalSession mGitSession;
     private final Set<String> mFetchingRepos = ConcurrentHashMap.newKeySet();
     private static final String COMMIT_FORMAT = "LC<|>%H<|>%h<|>%an<|>%ae<|>%ar<|>%s";
 
@@ -51,50 +47,23 @@ public class GitManager {
         return sInstance;
     }
 
-    public synchronized void ensureGitSession(Context context) {
-        if (context == null) return;
-        if (mGitSession == null || !mGitSession.isRunning()) {
-            LogViewerService.getInstance().i(TAG, "Initializing dedicated background Git PTY session...");
-            try {
-                mGitSession = TerminalSessionManager.getInstance().createSession(
-                        context.getApplicationContext(), null, GIT_SESSION_LABEL);
-            } catch (RuntimeException e) {
-                mGitSession = null;
-                getGitLogger().event("Cannot create Git PTY session", e);
-                LogViewerService.getInstance().e(TAG, "Cannot create Git PTY session", e);
-            }
-            if (mGitSession == null) {
-                getGitLogger().event("Git PTY session is unavailable");
-            }
-        }
-    }
-
-    public synchronized TerminalSession getGitSession() {
-        return mGitSession;
-    }
-
-    /** The log channel (visible in the Log Viewer) that records every Git PTY command. */
+    /** The log channel (visible in the Log Viewer) that records every Git command. */
     public SessionLogger getGitLogger() {
-        return LogViewerService.getInstance().getOrCreateChannel(GIT_SESSION_LABEL);
+        return LogViewerService.getInstance().getOrCreateChannel(GIT_SESSION_LABEL, GIT_CHANNEL_DESCRIPTION);
     }
 
     private static int effectiveTimeout(int timeoutMs) {
         return timeoutMs > 0 ? timeoutMs : 10000;
     }
 
-    /** Single entry point for every Git command: runs it on the Git PTY session; the callback runs on the main thread. */
+    /** Single entry point for every Git command: runs directly via proot; callback runs on the main thread. */
     private void executeAsync(Context context, String gitArgs, File repoDir, int timeoutMs,
-                              TerminalSessionManager.CommandCallback callback) {
-        ensureGitSession(context);
+                              ProotProcessManager.CommandCallback callback) {
         String fullCommand = formatFullCommand(gitArgs, repoDir);
-        TerminalSession session = getGitSession();
-        if (session == null) {
-            LogViewerService.getInstance().e(TAG, "Git command skipped, no PTY session: " + sanitizeForLogging(fullCommand));
-            new Handler(Looper.getMainLooper()).post(() ->
-                    callback.onResult(new TerminalSessionManager.CommandResult(-1, "Git PTY session is unavailable")));
-            return;
-        }
-        TerminalSessionManager.getInstance().runCommand(session, fullCommand, effectiveTimeout(timeoutMs), callback);
+        String cwd = (repoDir != null && repoDir.isDirectory()) ? repoDir.getAbsolutePath() : null;
+        ProotProcessManager.getInstance().runShellCommand(
+                context, fullCommand, cwd, effectiveTimeout(timeoutMs),
+                GIT_SESSION_LABEL, GIT_CHANNEL_DESCRIPTION, callback);
     }
 
     public void runGitRawCommandAsync(Context context, String gitArgs, File repoDir, GitCallback callback) {
@@ -113,16 +82,34 @@ public class GitManager {
         executeAsync(context, gitArgs, repoDir, timeoutMs, res -> deliver(res, false, callback));
     }
 
-    private void deliver(TerminalSessionManager.CommandResult res, boolean raw, GitCallback callback) {
-        String rawOutput = res != null ? res.output : null;
-        String output = rawOutput != null ? (raw ? cleanRawFileOutput(rawOutput) : cleanTerminalOutput(rawOutput)) : null;
-        boolean success = res != null && res.isSuccess() && output != null && !output.contains("fatal:") && !output.contains("error:");
+    private void deliver(ProotProcessManager.CommandResult res, boolean raw, GitCallback callback) {
+        if (res == null) {
+            if (callback != null) callback.onResult(false, "");
+            return;
+        }
+        if (raw) {
+            boolean success = res.isSuccess();
+            String output = success ? res.stdout : res.getCombinedOutput();
+            if (!success) {
+                LogViewerService.getInstance().w(TAG, "Git raw command failed (exitCode="
+                        + res.exitCode + "):\n" + sanitizeForLogging(output));
+            }
+            if (callback != null) callback.onResult(success, output);
+            return;
+        }
+
+        boolean stderrHasError = res.stderr.contains("fatal:") || res.stderr.contains("error:");
+        boolean success = res.isSuccess() && !stderrHasError;
+        String rawOutput = success
+                ? (!res.stdout.isEmpty() ? res.stdout : res.stderr)
+                : res.getCombinedOutput();
+        String output = trimEdgesPreservingIndent(rawOutput);
         if (!success) {
             LogViewerService.getInstance().w(TAG, "Git command failed or returned error output (exitCode="
-                    + (res != null ? res.exitCode : -1) + "):\n" + sanitizeForLogging(output != null ? output : "null output"));
+                    + res.exitCode + "):\n" + sanitizeForLogging(output));
         }
         if (callback != null) {
-            callback.onResult(success, output != null && !output.isEmpty() ? output : (rawOutput != null ? rawOutput : ""));
+            callback.onResult(success, output);
         }
     }
 
@@ -238,7 +225,7 @@ public class GitManager {
         executeAsync(context, cmd, repoDir, 10000, res -> {
             List<GitCommit> commits = new ArrayList<>();
             if (res != null && res.isSuccess()) {
-                String output = cleanTerminalOutput(res.output);
+                String output = trimEdgesPreservingIndent(res.stdout);
                 String remote = "";
                 for (String line : output.split("\n")) {
                     if (line.startsWith("LCREMOTE<|>")) remote = line.substring("LCREMOTE<|>".length()).trim();
@@ -255,7 +242,7 @@ public class GitManager {
                 + " --format=\"" + COMMIT_FORMAT + "\" -- 2>/dev/null";
         executeAsync(context, cmd, repoDir, 20000, res -> {
             boolean ok = res != null && res.isSuccess();
-            callback.onResult(ok, ok ? parseCommitRecords(cleanTerminalOutput(res.output), "") : new ArrayList<>());
+            callback.onResult(ok, ok ? parseCommitRecords(trimEdgesPreservingIndent(res.stdout), "") : new ArrayList<>());
         });
     }
 
@@ -275,7 +262,7 @@ public class GitManager {
             }
             Map<String, int[]> stats = new HashMap<>();
             boolean inStatus = false;
-            for (String line : cleanTerminalOutput(res.output).split("\n")) {
+            for (String line : trimEdgesPreservingIndent(res.stdout).split("\n")) {
                 String l = line.replace("\r", "").trim();
                 if (l.startsWith("CFSTATUS<|>")) {
                     inStatus = true;
@@ -302,11 +289,11 @@ public class GitManager {
         });
     }
 
-    /** File content at a revision; unlike {@link #getFileAtHead} success comes from the exit code, not the text. */
+    /** File content at a revision; returns exact raw bytes from stdout when git exits 0. */
     public void getFileAtRevision(Context context, File repoDir, String rev, String filePath, GitCallback callback) {
         executeAsync(context, "show " + quotePath(rev + ":" + filePath), repoDir, 10000, res -> {
             boolean ok = res != null && res.isSuccess();
-            callback.onResult(ok, ok ? cleanRawFileOutput(res.output) : "");
+            callback.onResult(ok, ok ? res.stdout : "");
         });
     }
 
@@ -874,6 +861,18 @@ public class GitManager {
         }
     }
 
+    private static String trimEdgesPreservingIndent(String rawOutput) {
+        if (rawOutput == null) return "";
+        String res = rawOutput;
+        while (res.startsWith("\n") || res.startsWith("\r")) {
+            res = res.substring(1);
+        }
+        while (res.endsWith("\n") || res.endsWith("\r") || res.endsWith(" ") || res.endsWith("\t")) {
+            res = res.substring(0, res.length() - 1);
+        }
+        return res;
+    }
+
     private static String cleanTerminalOutput(String rawOutput) {
         if (rawOutput == null) return "";
         String[] lines = rawOutput.split("\n");
@@ -897,43 +896,7 @@ public class GitManager {
             }
             sb.append(line).append("\n");
         }
-        String res = sb.toString();
-        while (res.startsWith("\n") || res.startsWith("\r")) {
-            res = res.substring(1);
-        }
-        while (res.endsWith("\n") || res.endsWith("\r") || res.endsWith(" ") || res.endsWith("\t")) {
-            res = res.substring(0, res.length() - 1);
-        }
-        return res;
-    }
-
-    private static String cleanRawFileOutput(String rawOutput) {
-        if (rawOutput == null) return "";
-        String[] lines = rawOutput.split("\n", -1);
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i];
-            String trimmed = line.trim();
-            if (trimmed.startsWith("___CMD_START_") || trimmed.startsWith("___CMD_END_")) {
-                continue;
-            }
-            if (trimmed.contains("echo ___CMD_START_")) {
-                continue;
-            }
-            sb.append(line);
-            if (i < lines.length - 1) {
-                sb.append("\n");
-            }
-        }
-        String res = sb.toString();
-        if (res.startsWith("\n") || res.startsWith("\r")) {
-            int start = 0;
-            while (start < res.length() && (res.charAt(start) == '\n' || res.charAt(start) == '\r')) {
-                start++;
-            }
-            res = res.substring(start);
-        }
-        return res;
+        return trimEdgesPreservingIndent(sb.toString());
     }
 
     private String quotePath(String path) {

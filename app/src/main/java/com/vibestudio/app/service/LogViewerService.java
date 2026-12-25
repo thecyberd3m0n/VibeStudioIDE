@@ -3,6 +3,7 @@ package com.vibestudio.app.service;
 import android.os.Process;
 import android.util.Log;
 
+import com.vibestudio.app.logging.ProcessLogChannel;
 import com.vibestudio.app.logging.SessionLogger;
 
 import java.io.BufferedReader;
@@ -144,17 +145,29 @@ public class LogViewerService {
         log("ERROR", tag, msg);
     }
 
-    /** Returns the per-session PTY log channel for the label, creating it on first use. */
+    /** Returns the managed process log channel for the label, creating it on first use. */
     public synchronized SessionLogger getOrCreateChannel(String label) {
+        return getOrCreateChannel(label, null);
+    }
+
+    /** Returns the managed process log channel for the label, updating its description when provided. */
+    public synchronized SessionLogger getOrCreateChannel(String label, String description) {
         SessionLogger channel = mChannels.get(label);
         if (channel == null) {
             channel = new SessionLogger(label);
             mChannels.put(label, channel);
         }
+        if (description != null && !description.isEmpty()) {
+            channel.setDescription(description);
+        }
         return channel;
     }
 
     public synchronized List<SessionLogger> getChannels() {
+        return new ArrayList<>(mChannels.values());
+    }
+
+    public synchronized List<ProcessLogChannel> getProcessChannels() {
         return new ArrayList<>(mChannels.values());
     }
 

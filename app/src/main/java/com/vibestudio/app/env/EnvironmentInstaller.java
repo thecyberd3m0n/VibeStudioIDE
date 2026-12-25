@@ -11,10 +11,9 @@ import com.google.android.play.core.assetpacks.AssetPackState;
 import com.google.android.play.core.assetpacks.AssetPackStateUpdateListener;
 import com.google.android.play.core.assetpacks.model.AssetPackStatus;
 import com.vibestudio.app.db.DatabaseHelper;
-import com.vibestudio.app.terminal.TerminalSessionManager;
+import com.vibestudio.app.proot.ProotProcessManager;
 
 import java.io.BufferedInputStream;
-import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.EOFException;
@@ -23,7 +22,6 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.MessageDigest;
@@ -55,15 +53,6 @@ public class EnvironmentInstaller {
     private String rootfsAssetName() {
         String arch = new File(ctx.getApplicationInfo().nativeLibraryDir).getName().equals("x86_64") ? "amd64" : "arm64";
         return "debian-rootfs-" + arch + ".rfs";
-    }
-
-    private String[] debianEnv(File shim, File libDir, File tmp) {
-        return new String[]{
-                "LD_LIBRARY_PATH=" + shim + ":" + libDir,
-                "PROOT_LOADER=" + new File(libDir, "libprootloader.so"),
-                "PROOT_TMP_DIR=" + tmp,
-                "PROOT_OWNER_DB=" + new File(getFilesDir(), "proot-owners.db")
-        };
     }
 
     AssetPackManager getAssetPackManager() {
@@ -252,20 +241,6 @@ public class EnvironmentInstaller {
         return new String(b, off, e - off, StandardCharsets.UTF_8);
     }
 
-    /** Runs a command through proot inside the Debian rootfs, streaming each output line to the install log. */
-    private int runInDebian(File libDir, File shim, File tmp, File deb, String script) throws Exception {
-        ProcessBuilder pb = new ProcessBuilder(new File(libDir, "libproot.so").getPath(), "-0", "--link2symlink", "--sysvipc", "-r", deb.getPath(),
-                "-b", "/dev", "-b", "/proc", "-b", "/sys", "-w", "/root",
-                "/usr/bin/env", "-i", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=/root", "TERM=dumb", "/bin/bash", "-c", script)
-                .redirectErrorStream(true);
-        for (String e : debianEnv(shim, libDir, tmp)) pb.environment().put(e.substring(0, e.indexOf('=')), e.substring(e.indexOf('=') + 1));
-        Process p = pb.start();
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-            for (String l; (l = r.readLine()) != null; ) appendLog("[debian] " + l);
-        }
-        return p.waitFor();
-    }
-
     /** Removes cached APT list files (preserving partial/ and lock) so stale InRelease files never break apt update. */
     private void cleanStaleAptLists(File deb) {
         File listsDir = new File(deb, "var/lib/apt/lists");
@@ -285,10 +260,6 @@ public class EnvironmentInstaller {
 
     /** Full install: initializes the Debian rootfs and executes bootstrap setup. */
     public void install() throws Exception {
-        File libDir = new File(ctx.getApplicationInfo().nativeLibraryDir);
-        File shim = TerminalSessionManager.prepareProotShim(ctx);
-        File tmp = new File(getFilesDir(), "proot-tmp");
-        tmp.mkdirs();
         File deb = new File(getFilesDir(), "debian-fs");
         if (!new File(deb, "bin/bash").exists() && !new File(deb, "usr/bin/bash").exists()) {
             appendLog("[debian] extracting Debian rootfs...");
@@ -307,7 +278,7 @@ public class EnvironmentInstaller {
             for (int n; (n = in.read(buf)) > 0; ) bos.write(buf, 0, n);
             script = bos.toString(StandardCharsets.UTF_8.name());
         }
-        int rc = runInDebian(libDir, shim, tmp, deb, script);
+        int rc = ProotProcessManager.getInstance().runAsRootStreaming(ctx, script, line -> appendLog("[debian] " + line));
         if (rc != 0) throw new IllegalStateException("Debian setup failed, exit=" + rc);
 
         migrate();
@@ -349,10 +320,6 @@ public class EnvironmentInstaller {
     public void migrate() throws Exception {
         java.util.List<String> pending = pendingMigrations();
         if (pending.isEmpty()) return;
-        File libDir = new File(ctx.getApplicationInfo().nativeLibraryDir);
-        File shim = TerminalSessionManager.prepareProotShim(ctx);
-        File tmp = new File(getFilesDir(), "proot-tmp");
-        tmp.mkdirs();
         File deb = new File(getFilesDir(), "debian-fs");
         cleanStaleAptLists(deb);
         File dir = new File(deb, "opt/vibestudio/migrations");
@@ -364,7 +331,8 @@ public class EnvironmentInstaller {
         }
         for (String f : pending) {
             appendLog("[migrate] " + f);
-            int rc = runInDebian(libDir, shim, tmp, deb, "bash /opt/vibestudio/migrations/" + f);
+            int rc = ProotProcessManager.getInstance().runAsRootStreaming(
+                    ctx, "bash /opt/vibestudio/migrations/" + f, line -> appendLog("[debian] " + line));
             if (rc != 0) throw new IllegalStateException("Migration " + f + " failed, exit=" + rc);
             mDbHelper.setSetting("rootfs_migration", String.valueOf(Integer.parseInt(f.substring(0, 3))));
         }

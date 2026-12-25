@@ -577,8 +577,6 @@ public class OnboardingActivity extends Activity {
                         public void onLog(String l) { appendLog(l); }
                         public void onStatus(String m, String c) { setStatusMessage(m, c); }
                     }).install();
-                    
-                    GitManager.getInstance().ensureGitSession(OnboardingActivity.this);
 
                     mHandler.post(new Runnable() {
                         @Override
