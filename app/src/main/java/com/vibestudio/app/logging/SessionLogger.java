@@ -13,11 +13,11 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Pattern;
 
 /**
- * Bounded, thread-safe log channel for a single PTY session. Records what is written to the PTY (IN),
- * what the PTY prints (OUT), and structured command records (CMD / EXIT / EVENT). Secrets are redacted
- * before anything is stored.
+ * Bounded, thread-safe log channel for a managed Linux process (PTY or proot subprocess).
+ * Records stdin (IN), stdout (OUT), stderr (ERR), and structured records (CMD / EXIT / EVT).
+ * Secrets are redacted before anything is stored.
  */
-public class SessionLogger {
+public class SessionLogger implements ProcessLogChannel {
 
     public static final int DEFAULT_MAX_BYTES = 256 * 1024;
     private static final int MAX_PENDING_CHARS = 8 * 1024;
@@ -29,20 +29,23 @@ public class SessionLogger {
     private static final Pattern SSH_PASSPHRASE = Pattern.compile("(ssh-keygen\\b[^\\n;&|]*?\\s-N\\s+)('[^']*'|\"[^\"]*\"|\\S+)");
 
     /** Same method names as {@code LogViewerService.OnLogListener}, so one class can listen to both. */
-    public interface Listener {
-        void onLogAdded(String entry);
-
-        void onLogsCleared();
+    public interface Listener extends ProcessLogChannel.Listener {
     }
 
     private final String mLabel;
     private final int mMaxBytes;
     private final Deque<String> mEntries = new ArrayDeque<>();
     private int mCurrentBytes = 0;
-    private final List<Listener> mListeners = new CopyOnWriteArrayList<>();
+    private final List<ProcessLogChannel.Listener> mListeners = new CopyOnWriteArrayList<>();
+
+    private volatile String mDescription = "Process stdin/stdout/stderr and command log";
+    private volatile boolean mActive = false;
+    private volatile int mPid = -1;
+    private volatile String mCwd = "N/A";
 
     private final StreamAssembler mStdin = new StreamAssembler("IN ");
     private final StreamAssembler mStdout = new StreamAssembler("OUT");
+    private final StreamAssembler mStderr = new StreamAssembler("ERR");
 
     public SessionLogger(String label) {
         this(label, DEFAULT_MAX_BYTES);
@@ -53,71 +56,126 @@ public class SessionLogger {
         mMaxBytes = maxBytes;
     }
 
+    @Override
     public String getLabel() {
         return mLabel;
     }
 
-    public void addListener(Listener listener) {
+    @Override
+    public String getDescription() {
+        return mDescription;
+    }
+
+    @Override
+    public void setDescription(String description) {
+        if (description != null && !description.isEmpty()) {
+            mDescription = description;
+        }
+    }
+
+    @Override
+    public boolean isActive() {
+        return mActive;
+    }
+
+    @Override
+    public int getPid() {
+        return mPid;
+    }
+
+    @Override
+    public String getCwd() {
+        return mCwd;
+    }
+
+    @Override
+    public void setProcessState(boolean active, int pid, String cwd) {
+        mActive = active;
+        mPid = active ? pid : -1;
+        if (cwd != null && !cwd.isEmpty()) {
+            mCwd = cwd;
+        }
+    }
+
+    @Override
+    public void addListener(ProcessLogChannel.Listener listener) {
         if (listener != null && !mListeners.contains(listener)) mListeners.add(listener);
     }
 
-    public void removeListener(Listener listener) {
+    @Override
+    public void removeListener(ProcessLogChannel.Listener listener) {
         mListeners.remove(listener);
     }
 
-    // --- Raw PTY tap ---
+    // --- Raw stream taps ---
 
+    @Override
     public void onStdin(byte[] data, int offset, int count) {
         mStdin.append(data, offset, count);
     }
 
+    @Override
     public void onStdout(byte[] data, int offset, int count) {
         mStdout.append(data, offset, count);
     }
 
+    @Override
+    public void onStderr(byte[] data, int offset, int count) {
+        mStderr.append(data, offset, count);
+    }
+
     /** Emits any partially received line (e.g. a shell prompt that has no trailing newline). */
+    @Override
     public void flush() {
         mStdin.flush();
         mStdout.flush();
+        mStderr.flush();
     }
 
     // --- Structured records ---
 
+    @Override
     public void command(String command) {
         add("CMD", redact(command));
     }
 
+    @Override
     public void exit(String message) {
         flush();
         add("EXIT", message);
     }
 
+    @Override
     public void event(String message) {
         add("EVT", message);
     }
 
+    @Override
     public void event(String message, Throwable t) {
         add("EVT", message + (t != null ? " (" + t + ")" : ""));
     }
 
     // --- Access ---
 
+    @Override
     public synchronized List<String> getEntries() {
         return new ArrayList<>(mEntries);
     }
 
+    @Override
     public synchronized String getAllText() {
         StringBuilder sb = new StringBuilder();
         for (String entry : mEntries) sb.append(entry).append('\n');
         return sb.toString();
     }
 
+    @Override
     public void clear() {
         synchronized (this) {
             mEntries.clear();
             mCurrentBytes = 0;
         }
-        for (Listener l : mListeners) l.onLogsCleared();
+        for (ProcessLogChannel.Listener l : mListeners) l.onLogsCleared();
     }
 
     // --- Helpers ---
@@ -149,7 +207,7 @@ public class SessionLogger {
             mEntries.addLast(entry);
             mCurrentBytes += bytes;
         }
-        for (Listener l : mListeners) l.onLogAdded(entry);
+        for (ProcessLogChannel.Listener l : mListeners) l.onLogAdded(entry);
     }
 
     /** Turns a raw byte stream into clean, redacted text lines. */

@@ -7,7 +7,6 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
-import android.system.Os;
 
 import com.termux.terminal.TerminalBuffer;
 import com.termux.terminal.TerminalEmulator;
@@ -16,6 +15,7 @@ import com.termux.terminal.TerminalSessionClient;
 import com.termux.view.TerminalView;
 import com.vibestudio.app.logging.CrashHandler;
 import com.vibestudio.app.logging.SessionLogger;
+import com.vibestudio.app.proot.ProotProcessManager;
 import com.vibestudio.app.service.LogViewerService;
 import com.vibestudio.app.service.TerminalService;
 
@@ -120,19 +120,6 @@ public class TerminalSessionManager {
     }
 
     /**
-     * proot links against libtalloc.so.2 but Android only extracts lib*.so, so expose it through a symlink dir on
-     * LD_LIBRARY_PATH. The target moves on every (re)install of the APK, hence it is recreated for every session.
-     */
-    public static File prepareProotShim(Context context) throws Exception {
-        File shim = new File(context.getApplicationContext().getFilesDir(), "proot-shim");
-        shim.mkdirs();
-        File talloc = new File(shim, "libtalloc.so.2");
-        talloc.delete();
-        Os.symlink(new File(context.getApplicationInfo().nativeLibraryDir, "libtalloc.so").getPath(), talloc.getPath());
-        return shim;
-    }
-
-    /**
      * Creates a PTY session. When {@code logLabel} is not null the session is a managed (programmatic) session:
      * a {@link SessionLogger} with that label records its stdin/stdout so it can be read in the Log Viewer,
      * and the interactive helpers (readline editing, the {@code edit <file>} hook) are disabled.
@@ -146,51 +133,16 @@ public class TerminalSessionManager {
 
         try {
             File filesDir = context.getApplicationContext().getFilesDir();
-            // Debian rootfs under proot: every PTY runs inside the guest with /home/dev as HOME.
-            File debianFs = new File(filesDir, "debian-fs");
-            File sudoBin = new File(debianFs, "usr/bin/sudo");
-            if (sudoBin.isFile()) try { android.system.Os.chmod(sudoBin.getPath(), 04755); } catch (Exception ignored) {}
-            File homeDir = new File(debianFs, "home/dev");
-            if (!homeDir.exists()) homeDir.mkdirs();
-
-            String debRoot = debianFs.getAbsolutePath();
-            String cwd = "/home/dev";
-            if (initialCwd != null && new File(initialCwd).isDirectory()) {
-                if (initialCwd.equals(debRoot)) {
-                    cwd = "/";
-                } else if (initialCwd.startsWith(debRoot + "/")) {
-                    cwd = initialCwd.substring(debRoot.length());
-                } else {
-                    cwd = initialCwd;
-                }
-            }
-            boolean managed = logLabel != null;
-            String libDir = context.getApplicationInfo().nativeLibraryDir;
             File tmpDir = new File(filesDir, "tmp");
             tmpDir.mkdirs();
-            File shimDir = prepareProotShim(context);
-            File prootTmp = new File(filesDir, "proot-tmp");
-            prootTmp.mkdirs();
-            String shellPath = new File(libDir, "libproot.so").getAbsolutePath();
-            String[] args = new String[]{"-0", "--link2symlink", "--sysvipc", "-r", debRoot,
-                    "-b", "/dev", "-b", "/proc", "-b", "/sys",
-                    "-b", homeDir.getAbsolutePath() + ":" + homeDir.getAbsolutePath(),
-                    "-b", tmpDir.getAbsolutePath() + ":/tmp",
-                    "-w", cwd,
-                    "/usr/bin/env", "-i",
-                    "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=/home/dev", "USER=dev", "LOGNAME=dev",
-                    "TMPDIR=/tmp", "TERM=xterm-256color", "LANG=C.UTF-8",
-
-                    "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o StrictHostKeyChecking=no",
-                    "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.directory", "GIT_CONFIG_VALUE_0=*",
-                    "GIT_EDITOR=true", "GIT_MERGE_AUTOEDIT=no", "GIT_SEQUENCE_EDITOR=true",
-                    "/bin/su", "-m", "-s", "/bin/bash", "dev", "--", "-l"};
-            String[] envVars = new String[]{
-                    "LD_LIBRARY_PATH=" + shimDir.getAbsolutePath() + ":" + libDir,
-                    "PROOT_LOADER=" + new File(libDir, "libprootloader.so").getAbsolutePath(),
-                    "PROOT_TMP_DIR=" + prootTmp.getAbsolutePath(),
-                    "PROOT_OWNER_DB=" + new File(filesDir, "proot-owners.db").getAbsolutePath()
-            };
+            String cwd = ProotProcessManager.resolveGuestCwd(context, initialCwd);
+            boolean managed = logLabel != null;
+            String shellPath = ProotProcessManager.getProotBinaryPath(context);
+            List<String> argList = ProotProcessManager.buildProotArgs(
+                    context, cwd, false, "xterm-256color",
+                    "/bin/su", "-m", "-s", "/bin/bash", "dev", "--", "-l");
+            String[] args = argList.toArray(new String[0]);
+            String[] envVars = ProotProcessManager.buildProotEnvArray(context);
 
 
 
@@ -220,6 +172,7 @@ public class TerminalSessionManager {
                     LogViewerService.getInstance().w(TAG, "TerminalSession finished");
                     SessionLogger finishedLogger = mLoggers.get(finishedSession);
                     if (finishedLogger != null) {
+                        finishedLogger.setProcessState(false, -1, finishedSession.getCwd());
                         finishedLogger.exit("Session finished (exit status " + finishedSession.getExitStatus() + ")");
                     }
                     File rc = mRcFiles.remove(finishedSession);
@@ -295,7 +248,8 @@ public class TerminalSessionManager {
                     sessionClient
             );
             if (managed) {
-                SessionLogger logger = LogViewerService.getInstance().getOrCreateChannel(logLabel);
+                SessionLogger logger = LogViewerService.getInstance().getOrCreateChannel(
+                        logLabel, "PTY stdin/stdout and command log");
                 mLoggers.put(session, logger);
                 session.setEditHookEnabled(false);
                 session.setIoTap(new TerminalSession.IoTap() {
@@ -314,6 +268,7 @@ public class TerminalSessionManager {
             session.initializeEmulator(80, 24, 0, 0);
             SessionLogger startedLogger = mLoggers.get(session);
             if (startedLogger != null) {
+                startedLogger.setProcessState(session.isRunning(), session.getPid(), cwd);
                 startedLogger.event("Session started (pid=" + session.getPid() + ")");
             }
             if (managed) {
@@ -940,6 +895,10 @@ public class TerminalSessionManager {
         if (session == null) return;
         mViews.remove(session);
         mActiveSessions.remove(session);
+        SessionLogger logger = mLoggers.get(session);
+        if (logger != null) {
+            logger.setProcessState(false, -1, session.getCwd());
+        }
         File rc = mRcFiles.remove(session);
         if (rc != null) rc.delete();
         try {

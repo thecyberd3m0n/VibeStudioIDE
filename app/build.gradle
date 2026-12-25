@@ -186,6 +186,7 @@ dependencies {
     implementation 'io.noties.markwon:ext-tables:4.6.2'
     implementation 'com.j256.ormlite:ormlite-android:6.1'
     implementation 'com.google.code.gson:gson:2.11.0'
+    implementation 'org.eclipse.lsp4j:org.eclipse.lsp4j:1.0.0'
 
     
     testImplementation 'junit:junit:4.13.2'

@@ -92,4 +92,30 @@ public class SessionLoggerTest {
         assertTrue(cleared[0]);
         assertEquals(0, logger.getEntries().size());
     }
+
+    @Test
+    public void stderrAndProcessStateAreRecorded() {
+        ProcessLogChannel channel = new SessionLogger("lsp");
+        channel.setDescription("Python Language Server");
+        channel.setProcessState(true, 4242, "/home/dev/project");
+
+        assertEquals("Python Language Server", channel.getDescription());
+        assertTrue(channel.isActive());
+        assertEquals(4242, channel.getPid());
+        assertEquals("/home/dev/project", channel.getCwd());
+
+        byte[] err = "fatal: oops\npartial err".getBytes(StandardCharsets.UTF_8);
+        channel.onStderr(err, 0, err.length);
+        channel.flush();
+
+        List<String> entries = channel.getEntries();
+        assertEquals(2, entries.size());
+        assertTrue(entries.get(0).endsWith("ERR fatal: oops"));
+        assertTrue(entries.get(1).endsWith("ERR partial err"));
+
+        channel.setProcessState(false, 4242, null);
+        assertFalse(channel.isActive());
+        assertEquals(-1, channel.getPid());
+        assertEquals("/home/dev/project", channel.getCwd());
+    }
 }

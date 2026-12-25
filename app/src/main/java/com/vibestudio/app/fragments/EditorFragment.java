@@ -2,6 +2,8 @@ package com.vibestudio.app.fragments;
 
 import android.content.Context;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.view.MenuItem;
 import android.view.View;
@@ -15,6 +17,9 @@ import com.vibestudio.app.R;
 import com.vibestudio.app.editor.CodeOutlineProvider;
 import com.vibestudio.app.editor.CodeOutlineRegistry;
 import com.vibestudio.app.editor.TextMateManager;
+import com.vibestudio.app.lsp.LanguageServerManager;
+import com.vibestudio.app.lsp.LanguageServerSpec;
+import com.vibestudio.app.proot.ProotProcessManager;
 import com.vibestudio.app.service.LogViewerService;
 import com.vibestudio.app.tab.TabItem;
 import com.vibestudio.app.tab.TabManager;
@@ -22,6 +27,10 @@ import com.vibestudio.app.ux.CardListUiState;
 import com.vibestudio.app.ux.OmniBarComponent;
 import com.vibestudio.app.ux.OmniBarUiState;
 import com.vibestudio.app.ux.StatusBadgeView;
+
+import org.eclipse.lsp4j.Diagnostic;
+import org.eclipse.lsp4j.DiagnosticSeverity;
+import org.eclipse.lsp4j.Range;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -35,6 +44,10 @@ import java.util.List;
 import java.util.Locale;
 
 import io.github.rosemoe.sora.event.ContentChangeEvent;
+import io.github.rosemoe.sora.lang.diagnostic.DiagnosticDetail;
+import io.github.rosemoe.sora.lang.diagnostic.DiagnosticRegion;
+import io.github.rosemoe.sora.lang.diagnostic.DiagnosticsContainer;
+import io.github.rosemoe.sora.text.Content;
 
 /** Plain text file editor with a Save button. */
 public class EditorFragment extends BaseEditorFragment {
@@ -42,6 +55,8 @@ public class EditorFragment extends BaseEditorFragment {
     private static final String TAG = "EditorFragment";
     private static final String ARG_FILE_PATH = "file_path";
     private static final String OUTLINE_ID_PREFIX = "sym:";
+    private static final String ACTION_INSTALL_LSP = "lsp:install";
+    private static final long OUTLINE_DEBOUNCE_MS = 350L;
 
     private String mFilePath;
 
@@ -56,6 +71,26 @@ public class EditorFragment extends BaseEditorFragment {
     private String mOmniQuery = "";
     @Nullable private CodeOutlineProvider.Symbol mFirstOmniSymbol;
     private int mOutlineRequestSeq = 0;
+
+    private final Handler mOutlineDebounceHandler = new Handler(Looper.getMainLooper());
+    private final Runnable mDebouncedOutlineRefresh = () -> {
+        if (mCodeEditor != null && !mIsLoading && !mIsSaving) {
+            refreshOutlineFromContent(mCodeEditor.getText().toString());
+        }
+    };
+    @Nullable private LanguageServerManager.StatusSnapshot mLspStatus;
+    private final LanguageServerManager.StatusListener mLspStatusListener = status -> {
+        mLspStatus = status;
+        renderOutlineOmniBar();
+    };
+    private final LanguageServerManager.DiagnosticsListener mLspDiagnosticsListener = (filePath, diagnostics) -> {
+        Context ctx = getContext();
+        if (ctx == null || mFilePath == null || mFilePath.isEmpty()) return;
+        String currentHostPath = ProotProcessManager.toHostPath(ctx, mFilePath);
+        if (currentHostPath.equals(ProotProcessManager.toHostPath(ctx, filePath))) {
+            applyLspDiagnostics(diagnostics);
+        }
+    };
 
     public static EditorFragment newInstance() {
         return new EditorFragment();
@@ -106,8 +141,17 @@ public class EditorFragment extends BaseEditorFragment {
                         jumpToPosition(mFirstOmniSymbol.line, mFirstOmniSymbol.column);
                     }
                 }
+
+                @Override
+                public boolean onActionClicked() {
+                    return tryInstallMissingLanguageServer();
+                }
             });
         }
+
+        mLspStatus = LanguageServerManager.getInstance().getStatus();
+        LanguageServerManager.getInstance().addStatusListener(mLspStatusListener);
+        LanguageServerManager.getInstance().addDiagnosticsListener(mLspDiagnosticsListener);
 
         if (mCodeEditor != null) {
             mCodeEditor.setText("");
@@ -127,7 +171,8 @@ public class EditorFragment extends BaseEditorFragment {
                             : !current.isEmpty();
                     runOnMainThread(() -> {
                         updateSaveButtonState(modified);
-                        refreshOutlineFromContent(current);
+                        mOutlineDebounceHandler.removeCallbacks(mDebouncedOutlineRefresh);
+                        mOutlineDebounceHandler.postDelayed(mDebouncedOutlineRefresh, OUTLINE_DEBOUNCE_MS);
                     });
                 }
             });
@@ -230,6 +275,7 @@ public class EditorFragment extends BaseEditorFragment {
             mSavedContent = content.toString();
             if (mCodeEditor != null) {
                 mCodeEditor.setText(mSavedContent);
+                applyLspDiagnostics(LanguageServerManager.getInstance().getDiagnosticsForFile(mFilePath));
             }
             updateSaveButtonState(false);
             refreshOutlineFromContent(mSavedContent);
@@ -253,17 +299,20 @@ public class EditorFragment extends BaseEditorFragment {
             content = content + "\n";
         }
 
+        boolean saved = false;
         try (BufferedWriter writer = new BufferedWriter(new FileWriter(file))) {
             writer.write(content);
-            mSavedContent = content;
-            updateSaveButtonState(false);
-
-            // File saved successfully
+            saved = true;
         } catch (IOException e) {
             Log.e(TAG, "Error writing file: " + filePath, e);
             LogViewerService.getInstance().e(TAG, "Failed to save file: " + filePath + " - " + e.getMessage());
         } finally {
             mIsSaving = false;
+        }
+        if (saved) {
+            mSavedContent = content;
+            updateSaveButtonState(false);
+            LanguageServerManager.getInstance().notifyDocumentSaved(filePath, content);
         }
     }
 
@@ -320,6 +369,10 @@ public class EditorFragment extends BaseEditorFragment {
     }
 
     private void refreshOutlineFromContent(@Nullable String content) {
+        mOutlineDebounceHandler.removeCallbacks(mDebouncedOutlineRefresh);
+        if (isHidden()) {
+            return;
+        }
         final int requestSeq = ++mOutlineRequestSeq;
         if (mFilePath == null || mFilePath.isEmpty()) {
             mOutlineSymbols = Collections.emptyList();
@@ -332,6 +385,33 @@ public class EditorFragment extends BaseEditorFragment {
             mOutlineSymbols = new ArrayList<>(symbols);
             renderOutlineOmniBar();
         }));
+    }
+
+    private boolean tryInstallMissingLanguageServer() {
+        LanguageServerManager.StatusSnapshot status = mLspStatus;
+        if (mFilePath == null || mFilePath.isEmpty()
+                || CodeOutlineRegistry.findProvider(mFilePath) != LanguageServerManager.getInstance()
+                || status == null || status.state != LanguageServerManager.ServerState.NOT_INSTALLED
+                || status.spec == null || status.spec.languageIdForFile(mFilePath) == null
+                || status.spec.installCommand == null || status.spec.installCommand.isEmpty()) {
+            return false;
+        }
+        LanguageServerSpec spec = status.spec;
+        if (mOmniBar != null) {
+            mOmniBar.collapse();
+        }
+        LanguageServerManager.getInstance().installServer(spec, (success, message) -> {
+            Context ctx = getContext();
+            if (ctx != null) {
+                Toast.makeText(ctx,
+                        success ? ("Installed " + spec.displayName) : ("Failed to install " + spec.displayName),
+                        Toast.LENGTH_SHORT).show();
+            }
+            if (success && mCodeEditor != null && mFilePath != null && spec.languageIdForFile(mFilePath) != null) {
+                refreshOutlineFromContent(mCodeEditor.getText().toString());
+            }
+        });
+        return true;
     }
 
     private void renderOutlineOmniBar() {
@@ -362,16 +442,69 @@ public class EditorFragment extends BaseEditorFragment {
             items.add(toOutlineCardItem(i, symbol));
         }
 
+        String placeholder = ctx.getString(R.string.editor_omni_placeholder);
+        String emptyMessage = ctx.getString(R.string.editor_omni_empty);
+        String actionLabel = null;
+
+        LanguageServerManager.StatusSnapshot lspStatus = (mFilePath != null && !mFilePath.isEmpty()
+                && CodeOutlineRegistry.findProvider(mFilePath) == LanguageServerManager.getInstance()
+                && mLspStatus != null && mLspStatus.spec != null
+                && mLspStatus.spec.languageIdForFile(mFilePath) != null)
+                ? mLspStatus : null;
+        if (lspStatus != null && mOutlineSymbols.isEmpty()) {
+            String serverName = lspStatus.spec.displayName;
+            switch (lspStatus.state) {
+                case STARTING:
+                    placeholder = ctx.getString(R.string.editor_omni_lsp_starting, serverName);
+                    emptyMessage = placeholder;
+                    break;
+                case INSTALLING:
+                    placeholder = ctx.getString(R.string.editor_omni_lsp_installing, serverName);
+                    emptyMessage = ctx.getString(R.string.editor_omni_lsp_installing_empty, serverName);
+                    break;
+                case NOT_INSTALLED:
+                    placeholder = ctx.getString(R.string.editor_omni_lsp_not_installed_placeholder, serverName);
+                    if (lspStatus.spec.installCommand != null && !lspStatus.spec.installCommand.isEmpty()) {
+                        actionLabel = ctx.getString(R.string.editor_omni_lsp_install_action);
+                        emptyMessage = ctx.getString(R.string.editor_omni_lsp_not_installed_empty, serverName);
+                        if (!isSearching) {
+                            items.add(new CardListUiState.Item(
+                                    ACTION_INSTALL_LSP,
+                                    ctx.getString(R.string.editor_omni_lsp_install_title, serverName),
+                                    ctx.getString(R.string.editor_omni_lsp_install_subtitle),
+                                    false,
+                                    CardListUiState.IconTone.ACCENT,
+                                    null,
+                                    "+",
+                                    false,
+                                    ctx.getString(R.string.editor_omni_lsp_install_badge),
+                                    StatusBadgeView.Tone.ACCENT));
+                        }
+                    } else {
+                        emptyMessage = ctx.getString(R.string.editor_omni_lsp_not_installed_manual, serverName);
+                    }
+                    break;
+                case ERROR:
+                    if (lspStatus.message != null && !lspStatus.message.isEmpty()) {
+                        emptyMessage = lspStatus.message;
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
         mOmniBar.render(OmniBarUiState.builder()
                 .visible(true)
                 .inputMode(OmniBarUiState.InputMode.SEARCH)
-                .placeholder(ctx.getString(R.string.editor_omni_placeholder))
+                .placeholder(placeholder)
                 .displayText("")
                 .leadingIconResId(R.drawable.ic_code_outline)
+                .actionLabel(actionLabel)
                 .sectionTitle(ctx.getString(isSearching
                         ? R.string.editor_omni_section_results
                         : R.string.editor_omni_section_outline))
-                .emptyMessage(ctx.getString(R.string.editor_omni_empty))
+                .emptyMessage(emptyMessage)
                 .results(items)
                 .build());
     }
@@ -445,7 +578,12 @@ public class EditorFragment extends BaseEditorFragment {
     }
 
     private void handleOutlineSelection(@Nullable String itemId) {
-        if (itemId == null || !itemId.startsWith(OUTLINE_ID_PREFIX)) return;
+        if (itemId == null) return;
+        if (ACTION_INSTALL_LSP.equals(itemId)) {
+            tryInstallMissingLanguageServer();
+            return;
+        }
+        if (!itemId.startsWith(OUTLINE_ID_PREFIX)) return;
         try {
             int index = Integer.parseInt(itemId.substring(OUTLINE_ID_PREFIX.length()));
             if (index >= 0 && index < mOutlineSymbols.size()) {
@@ -468,17 +606,117 @@ public class EditorFragment extends BaseEditorFragment {
         mCodeEditor.requestFocus();
     }
 
+    private void applyLspDiagnostics(@NonNull List<Diagnostic> diagnostics) {
+        if (mCodeEditor == null) return;
+        if (diagnostics.isEmpty()) {
+            mCodeEditor.setDiagnostics(null);
+            return;
+        }
+        Content text = mCodeEditor.getText();
+        int lineCount = text.getLineCount();
+        int textLen = text.length();
+        if (lineCount <= 0 || textLen <= 0) {
+            mCodeEditor.setDiagnostics(null);
+            return;
+        }
+
+        List<DiagnosticRegion> regions = new ArrayList<>(diagnostics.size());
+        for (int i = 0; i < diagnostics.size(); i++) {
+            Diagnostic diag = diagnostics.get(i);
+            if (diag == null || diag.getRange() == null) continue;
+            Range range = diag.getRange();
+            if (range.getStart() == null || range.getEnd() == null) continue;
+
+            int startLine = Math.max(0, Math.min(range.getStart().getLine(), lineCount - 1));
+            int startLineCols = text.getColumnCount(startLine);
+            int startCol = Math.max(0, Math.min(range.getStart().getCharacter(), startLineCols));
+            int endLine = Math.max(startLine, Math.min(range.getEnd().getLine(), lineCount - 1));
+            int endLineCols = text.getColumnCount(endLine);
+            int endCol = Math.max(0, Math.min(range.getEnd().getCharacter(), endLineCols));
+
+            int startIdx = text.getCharIndex(startLine, startCol);
+            int endIdx = text.getCharIndex(endLine, endCol);
+            // Expand zero-width / EOL syntax-error ranges so Sora always draws a visible wavy underline.
+            if (endIdx <= startIdx) {
+                if (startCol < startLineCols) {
+                    endIdx = text.getCharIndex(startLine, startLineCols);
+                } else if (startLineCols > 0) {
+                    startIdx = Math.max(0, startIdx - 1);
+                    endIdx = Math.min(textLen, startIdx + 1);
+                } else {
+                    endIdx = Math.min(textLen, startIdx + 1);
+                }
+            }
+            if (endIdx <= startIdx) continue;
+
+            short severity;
+            DiagnosticSeverity lspSev = diag.getSeverity();
+            if (lspSev == null || lspSev == DiagnosticSeverity.Error) {
+                severity = DiagnosticRegion.SEVERITY_ERROR;
+            } else if (lspSev == DiagnosticSeverity.Warning) {
+                severity = DiagnosticRegion.SEVERITY_WARNING;
+            } else {
+                severity = DiagnosticRegion.SEVERITY_TYPO;
+            }
+
+            String rawMsg = null;
+            if (diag.getMessage() != null) {
+                rawMsg = diag.getMessage().isLeft()
+                        ? diag.getMessage().getLeft()
+                        : (diag.getMessage().getRight() != null ? diag.getMessage().getRight().getValue() : null);
+            }
+            String brief = (rawMsg != null && !rawMsg.trim().isEmpty())
+                    ? rawMsg.trim()
+                    : "Code issue";
+            StringBuilder detailBuf = new StringBuilder();
+            if (diag.getSource() != null && !diag.getSource().isEmpty()) {
+                detailBuf.append(diag.getSource());
+            }
+            if (diag.getCode() != null) {
+                String codeStr = diag.getCode().isLeft()
+                        ? diag.getCode().getLeft()
+                        : (diag.getCode().getRight() != null ? String.valueOf(diag.getCode().getRight()) : null);
+                if (codeStr != null && !codeStr.isEmpty()) {
+                    if (detailBuf.length() > 0) detailBuf.append(" ");
+                    detailBuf.append("(").append(codeStr).append(")");
+                }
+            }
+            String detailed = detailBuf.length() > 0 ? detailBuf.toString() : null;
+            regions.add(new DiagnosticRegion(startIdx, endIdx, severity, i,
+                    new DiagnosticDetail(brief, detailed, null, null)));
+        }
+
+        if (regions.isEmpty()) {
+            mCodeEditor.setDiagnostics(null);
+            return;
+        }
+        DiagnosticsContainer container = new DiagnosticsContainer();
+        container.addDiagnostics(regions);
+        mCodeEditor.setDiagnostics(container);
+    }
+
     @Override
     public void onHiddenChanged(boolean hidden) {
         super.onHiddenChanged(hidden);
-        if (hidden && mOmniBar != null) {
-            mOmniBar.collapse();
+        if (hidden) {
+            if (mOmniBar != null) {
+                mOmniBar.collapse();
+            }
+        } else if (mCodeEditor != null && mFilePath != null && !mFilePath.isEmpty()) {
+            applyLspDiagnostics(LanguageServerManager.getInstance().getDiagnosticsForFile(mFilePath));
+            refreshOutlineFromContent(mCodeEditor.getText().toString());
         }
     }
 
     @Override
     public void onDestroyView() {
         mOutlineRequestSeq++;
+        mOutlineDebounceHandler.removeCallbacks(mDebouncedOutlineRefresh);
+        LanguageServerManager.getInstance().removeStatusListener(mLspStatusListener);
+        LanguageServerManager.getInstance().removeDiagnosticsListener(mLspDiagnosticsListener);
+        if (mFilePath != null && !mFilePath.isEmpty()) {
+            LanguageServerManager.getInstance().notifyDocumentClosed(mFilePath);
+        }
         if (mOmniBar != null) {
             mOmniBar.detach();
             mOmniBar = null;

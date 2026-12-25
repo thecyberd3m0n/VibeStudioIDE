@@ -2,9 +2,18 @@ package com.vibestudio.app.editor;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.os.Bundle;
 import android.util.Log;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
 import io.github.rosemoe.sora.lang.EmptyLanguage;
+import io.github.rosemoe.sora.lang.completion.CompletionCancelledException;
+import io.github.rosemoe.sora.lang.completion.CompletionHelper;
+import io.github.rosemoe.sora.lang.completion.CompletionItemKind;
+import io.github.rosemoe.sora.lang.completion.CompletionPublisher;
+import io.github.rosemoe.sora.lang.completion.SimpleCompletionItem;
 import io.github.rosemoe.sora.langs.textmate.TextMateColorScheme;
 import io.github.rosemoe.sora.langs.textmate.TextMateLanguage;
 import io.github.rosemoe.sora.langs.textmate.registry.FileProviderRegistry;
@@ -12,22 +21,38 @@ import io.github.rosemoe.sora.langs.textmate.registry.GrammarRegistry;
 import io.github.rosemoe.sora.langs.textmate.registry.ThemeRegistry;
 import io.github.rosemoe.sora.langs.textmate.registry.model.ThemeModel;
 import io.github.rosemoe.sora.langs.textmate.registry.provider.AssetsFileResolver;
+import io.github.rosemoe.sora.text.CharPosition;
+import io.github.rosemoe.sora.text.Content;
+import io.github.rosemoe.sora.text.ContentReference;
+import io.github.rosemoe.sora.util.MyCharacter;
 import io.github.rosemoe.sora.widget.CodeEditor;
 import io.github.rosemoe.sora.widget.schemes.EditorColorScheme;
 import io.github.rosemoe.sora.widget.schemes.SchemeDarcula;
 
+import org.eclipse.lsp4j.InsertReplaceEdit;
+import org.eclipse.lsp4j.InsertTextFormat;
+import org.eclipse.lsp4j.Position;
+import org.eclipse.lsp4j.Range;
+import org.eclipse.lsp4j.TextEdit;
+import org.eclipse.lsp4j.jsonrpc.messages.Either;
 import org.eclipse.tm4e.core.grammar.IGrammar;
 import org.eclipse.tm4e.core.registry.IThemeSource;
+import org.eclipse.tm4e.languageconfiguration.internal.model.LanguageConfiguration;
 
 import com.vibestudio.app.R;
+import com.vibestudio.app.lsp.LanguageServerManager;
 import com.vibestudio.app.service.LogViewerService;
 
 import java.io.File;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 public class TextMateManager {
     private static final String TAG = "TextMateManager";
@@ -65,6 +90,7 @@ public class TextMateManager {
         // Python
         extensionToScopeMap.put("py", "source.python");
         extensionToScopeMap.put("pyw", "source.python");
+        extensionToScopeMap.put("pyi", "source.python");
 
         // C / C++
         extensionToScopeMap.put("c", "source.c");
@@ -74,6 +100,7 @@ public class TextMateManager {
         extensionToScopeMap.put("cc", "source.cpp");
         extensionToScopeMap.put("cxx", "source.cpp");
         extensionToScopeMap.put("hh", "source.cpp");
+        extensionToScopeMap.put("hxx", "source.cpp");
 
         // C#
         extensionToScopeMap.put("cs", "source.cs");
@@ -101,6 +128,7 @@ public class TextMateManager {
         extensionToScopeMap.put("html", "text.html.basic");
         extensionToScopeMap.put("htm", "text.html.basic");
         extensionToScopeMap.put("css", "source.css");
+        extensionToScopeMap.put("less", "source.css");
         extensionToScopeMap.put("scss", "source.css.scss");
         extensionToScopeMap.put("sass", "source.css.scss");
 
@@ -213,15 +241,18 @@ public class TextMateManager {
 
         if (scopeName != null && isInitialized) {
             try {
-                IGrammar foundGrammar = GrammarRegistry.getInstance().findGrammar(scopeName);
+                GrammarRegistry grammarRegistry = GrammarRegistry.getInstance();
+                ThemeRegistry themeRegistry = ThemeRegistry.getInstance();
+                IGrammar foundGrammar = grammarRegistry.findGrammar(scopeName);
                 LogViewerService.getInstance().i(TAG, "[TM-APPLY] findGrammar('" + scopeName + "') result: " + (foundGrammar != null ? foundGrammar.getName() : "NULL"));
 
-                TextMateLanguage language = TextMateLanguage.create(
-                    scopeName,
-                    GrammarRegistry.getInstance(),
-                    ThemeRegistry.getInstance(),
-                    true
-                );
+                TextMateLanguage language;
+                if (foundGrammar != null && filePath != null && LanguageServerManager.getInstance().supports(filePath)) {
+                    LanguageConfiguration langCfg = grammarRegistry.findLanguageConfiguration(foundGrammar.getScopeName());
+                    language = new LspTextMateLanguage(foundGrammar, langCfg, grammarRegistry, themeRegistry, filePath);
+                } else {
+                    language = TextMateLanguage.create(scopeName, grammarRegistry, themeRegistry, true);
+                }
                 editor.setEditorLanguage(language);
                 LogViewerService.getInstance().i(TAG, "[TM-APPLY] Applied TextMateLanguage for scope: " + scopeName);
                 return;
@@ -360,5 +391,187 @@ public class TextMateManager {
         scheme.setColor(EditorColorScheme.PROBLEM_ERROR, context.getColor(R.color.vibe_error_red));
         scheme.setColor(EditorColorScheme.PROBLEM_WARNING, context.getColor(R.color.vibe_warn_amber));
         scheme.setColor(EditorColorScheme.PROBLEM_TYPO, accentTeal);
+    }
+
+    /**
+     * TextMateLanguage extension that queries {@link LanguageServerManager#completeSync} first and
+     * falls back to local TextMate identifier completion when no LSP server is active.
+     */
+    static final class LspTextMateLanguage extends TextMateLanguage {
+        private static final int MAX_LSP_COMPLETION_ITEMS = 60;
+        private static final Pattern SNIPPET_PLACEHOLDER = Pattern.compile("\\$\\{\\d+:([^}]*)\\}");
+        private static final Pattern SNIPPET_TABSTOP = Pattern.compile("\\$\\d+");
+
+        @NonNull private final String mFilePath;
+
+        LspTextMateLanguage(@NonNull IGrammar grammar,
+                            @Nullable LanguageConfiguration languageConfiguration,
+                            @NonNull GrammarRegistry grammarRegistry,
+                            @NonNull ThemeRegistry themeRegistry,
+                            @NonNull String filePath) {
+            super(grammar, languageConfiguration, grammarRegistry, themeRegistry, true);
+            mFilePath = filePath;
+        }
+
+        @Override
+        public void requireAutoComplete(@NonNull ContentReference content,
+                                        @NonNull CharPosition position,
+                                        @NonNull CompletionPublisher publisher,
+                                        @NonNull Bundle extraArguments) {
+            if (!isAutoCompleteEnabled()) {
+                return;
+            }
+            String prefix = CompletionHelper.computePrefix(content, position, MyCharacter::isJavaIdentifierPart);
+            boolean isTrigger = prefix.isEmpty() && position.column > 0
+                    && LanguageServerManager.getInstance().isCompletionTriggerChar(
+                            content.charAt(position.line, position.column - 1));
+            if (prefix.isEmpty() && !isTrigger) {
+                return;
+            }
+
+            List<org.eclipse.lsp4j.CompletionItem> lspItems = LanguageServerManager.getInstance().completeSync(
+                    mFilePath, content.getReference().toString(), position.line, position.column);
+            if (CompletionHelper.checkCancelled()) {
+                throw new CompletionCancelledException();
+            }
+
+            String lowerPrefix = prefix.toLowerCase(Locale.ROOT);
+            List<org.eclipse.lsp4j.CompletionItem> matched = new ArrayList<>();
+            for (org.eclipse.lsp4j.CompletionItem item : lspItems) {
+                if (item == null || item.getLabel() == null || item.getLabel().isEmpty()) continue;
+                if (!lowerPrefix.isEmpty()) {
+                    String filterKey = (item.getFilterText() != null && !item.getFilterText().isEmpty())
+                            ? item.getFilterText() : item.getLabel();
+                    if (!filterKey.toLowerCase(Locale.ROOT).contains(lowerPrefix)) {
+                        continue;
+                    }
+                }
+                matched.add(item);
+            }
+
+            if (!matched.isEmpty()) {
+                matched.sort(Comparator
+                        .comparingInt((org.eclipse.lsp4j.CompletionItem it) -> {
+                            if (lowerPrefix.isEmpty()) return 0;
+                            String key = (it.getFilterText() != null && !it.getFilterText().isEmpty())
+                                    ? it.getFilterText() : it.getLabel();
+                            return key.toLowerCase(Locale.ROOT).startsWith(lowerPrefix) ? 0 : 1;
+                        })
+                        .thenComparing(it -> (it.getSortText() != null && !it.getSortText().isEmpty())
+                                ? it.getSortText() : it.getLabel(), String.CASE_INSENSITIVE_ORDER));
+
+                int count = 0;
+                for (org.eclipse.lsp4j.CompletionItem item : matched) {
+                    if (CompletionHelper.checkCancelled()) {
+                        throw new CompletionCancelledException();
+                    }
+                    if (count >= MAX_LSP_COMPLETION_ITEMS) {
+                        break;
+                    }
+                    String label = item.getLabel();
+                    String commitText = (item.getInsertText() != null && !item.getInsertText().isEmpty())
+                            ? item.getInsertText() : label;
+                    int replaceLen = prefix.length();
+
+                    Range primaryRange = null;
+                    Either<TextEdit, InsertReplaceEdit> edit = item.getTextEdit();
+                    if (edit != null) {
+                        Range r = edit.isLeft() && edit.getLeft() != null ? edit.getLeft().getRange()
+                                : (edit.isRight() && edit.getRight() != null
+                                        ? (edit.getRight().getReplace() != null ? edit.getRight().getReplace() : edit.getRight().getInsert())
+                                        : null);
+                        String newText = edit.isLeft() && edit.getLeft() != null ? edit.getLeft().getNewText()
+                                : (edit.isRight() && edit.getRight() != null ? edit.getRight().getNewText() : null);
+                        if (r != null && r.getStart() != null && r.getEnd() != null && newText != null) {
+                            primaryRange = r;
+                            commitText = newText;
+                            if (r.getStart().getLine() == position.line && r.getStart().getCharacter() <= position.column) {
+                                replaceLen = Math.max(0, position.column - r.getStart().getCharacter());
+                            }
+                        }
+                    }
+
+                    // Strip snippet tabstops only for explicit Snippet completions; preserve PlainText literals like $1.
+                    if (item.getInsertTextFormat() == InsertTextFormat.Snippet && commitText.indexOf('$') >= 0) {
+                        commitText = SNIPPET_PLACEHOLDER.matcher(commitText).replaceAll("$1");
+                        commitText = SNIPPET_TABSTOP.matcher(commitText).replaceAll("");
+                    }
+
+                    String desc = (item.getDetail() != null && !item.getDetail().trim().isEmpty())
+                            ? item.getDetail().trim()
+                            : (item.getKind() != null ? item.getKind().name() : null);
+                    List<TextEdit> additionalEdits = item.getAdditionalTextEdits();
+                    boolean needsRangeApply = primaryRange != null || (additionalEdits != null && !additionalEdits.isEmpty());
+                    final Range finalPrimaryRange = primaryRange;
+                    final String finalCommitText = commitText;
+                    SimpleCompletionItem soraItem = !needsRangeApply
+                            ? new SimpleCompletionItem(label, desc, replaceLen, commitText)
+                            : new SimpleCompletionItem(label, desc, replaceLen, commitText) {
+                                @Override
+                                public void performCompletion(@NonNull CodeEditor editor, @NonNull Content text, int line, int column) {
+                                    List<TextEdit> edits = new ArrayList<>();
+                                    if (finalPrimaryRange != null) {
+                                        Position s = finalPrimaryRange.getStart();
+                                        Position e = finalPrimaryRange.getEnd();
+                                        int endCol = e.getCharacter();
+                                        if (line == position.line && column > position.column && e.getLine() == position.line) {
+                                            endCol += (column - position.column);
+                                        }
+                                        edits.add(new TextEdit(new Range(s, new Position(e.getLine(), endCol)), finalCommitText));
+                                    } else {
+                                        edits.add(new TextEdit(
+                                                new Range(new Position(line, Math.max(0, column - prefixLength)), new Position(line, column)),
+                                                finalCommitText));
+                                    }
+                                    if (additionalEdits != null) {
+                                        for (TextEdit extra : additionalEdits) {
+                                            if (extra != null && extra.getRange() != null
+                                                    && extra.getRange().getStart() != null && extra.getRange().getEnd() != null
+                                                    && extra.getNewText() != null) {
+                                                edits.add(extra);
+                                            }
+                                        }
+                                    }
+                                    // Apply in reverse document order so earlier offsets stay valid.
+                                    edits.sort((a, b) -> {
+                                        int c = Integer.compare(b.getRange().getStart().getLine(), a.getRange().getStart().getLine());
+                                        return c != 0 ? c : Integer.compare(b.getRange().getStart().getCharacter(), a.getRange().getStart().getCharacter());
+                                    });
+                                    text.beginBatchEdit();
+                                    try {
+                                        for (TextEdit te : edits) {
+                                            int maxLine = Math.max(0, text.getLineCount() - 1);
+                                            int sl = Math.max(0, Math.min(te.getRange().getStart().getLine(), maxLine));
+                                            int sc = Math.max(0, Math.min(te.getRange().getStart().getCharacter(), text.getColumnCount(sl)));
+                                            int el = Math.max(0, Math.min(te.getRange().getEnd().getLine(), maxLine));
+                                            int ec = Math.max(0, Math.min(te.getRange().getEnd().getCharacter(), text.getColumnCount(el)));
+                                            text.replace(sl, sc, el, ec, te.getNewText());
+                                        }
+                                    } finally {
+                                        text.endBatchEdit();
+                                    }
+                                }
+                            };
+                    CompletionItemKind soraKind = CompletionItemKind.Identifier;
+                    if (item.getKind() != null) {
+                        try {
+                            soraKind = CompletionItemKind.valueOf(item.getKind().name());
+                        } catch (IllegalArgumentException ignored) {
+                            soraKind = CompletionItemKind.Text;
+                        }
+                    }
+                    soraItem.kind(soraKind);
+                    publisher.addItem(soraItem);
+                    count++;
+                }
+                if (count > 0) {
+                    return;
+                }
+            }
+
+            if (!prefix.isEmpty()) {
+                super.requireAutoComplete(content, position, publisher, extraArguments);
+            }
+        }
     }
 }

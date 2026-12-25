@@ -28,6 +28,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 
 import java.io.File;
@@ -35,6 +36,8 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.github.rosemoe.sora.widget.CodeEditor;
@@ -252,5 +255,53 @@ public class EditorOmniBarTest {
         assertEquals("Conflict view keeps title in topbar", View.VISIBLE, filePath.getVisibility());
         assertEquals("Conflict view hides editor content path strip", View.GONE, editorPathBar.getVisibility());
         assertNull(root.findViewById(R.id.omni_dropdown_overlay));
+    }
+
+    @Test
+    public void rapidTypingDebouncesOutlineRequests() throws IOException {
+        File pyFile = tempFolder.newFile("debounce.py");
+        try (FileWriter fw = new FileWriter(pyFile)) {
+            fw.write("def a(): pass\n");
+        }
+
+        AtomicInteger loadCount = new AtomicInteger(0);
+        CodeOutlineRegistry.register(new CodeOutlineProvider() {
+            @Override
+            public boolean supports(@Nullable String filePath) {
+                return filePath != null && filePath.endsWith(".py");
+            }
+
+            @Override
+            public void loadOutline(@NonNull String filePath,
+                                    @NonNull String content,
+                                    @NonNull Callback callback) {
+                loadCount.incrementAndGet();
+                callback.onOutlineLoaded(Collections.emptyList());
+            }
+        });
+
+        EditorFragment fragment = EditorFragment.newInstance(pyFile.getAbsolutePath());
+        FragmentActivity activity = Robolectric.buildActivity(FragmentActivity.class).create().start().resume().get();
+        activity.getSupportFragmentManager()
+                .beginTransaction()
+                .add(android.R.id.content, fragment, "editor")
+                .commitNow();
+
+        // Initial loadFileContent calls loadOutline once immediately.
+        assertEquals(1, loadCount.get());
+
+        View root = fragment.getView();
+        assertNotNull(root);
+        CodeEditor editor = root.findViewById(R.id.code_editor);
+        assertNotNull(editor);
+
+        // Rapid edits must be coalesced by the 350ms debounce.
+        editor.setText("def a(): pass\ndef b(): pass\n");
+        editor.setText("def a(): pass\ndef b(): pass\ndef c(): pass\n");
+        Shadows.shadowOf(RuntimeEnvironment.getApplication().getMainLooper()).idle();
+        assertEquals("Edits must not trigger immediate outline reload before debounce", 1, loadCount.get());
+
+        Shadows.shadowOf(RuntimeEnvironment.getApplication().getMainLooper()).idleFor(400, TimeUnit.MILLISECONDS);
+        assertEquals("Coalesced edits should trigger exactly one outline reload after debounce", 2, loadCount.get());
     }
 }

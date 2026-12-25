@@ -31,3 +31,11 @@
 }
 -keep class com.vibestudio.app.db.entities.ChatBackupPayload { *; }
 -keep class com.vibestudio.app.backup.UserDataBackupManager$BackupManifest { *; }
+
+# Eclipse LSP4J uses runtime reflection + dynamic proxies for JSON-RPC @JsonRequest/@JsonNotification
+# service interfaces and Gson adapters on protocol message DTOs.
+-keepattributes *Annotation*,Signature,Exceptions,InnerClasses
+-keep class org.eclipse.lsp4j.** { *; }
+-keep interface org.eclipse.lsp4j.** { *; }
+-keepclassmembers class * implements org.eclipse.lsp4j.services.LanguageClient { *; }
+-dontwarn org.eclipse.lsp4j.**
