@@ -684,6 +684,13 @@ public class FilesFragment extends Fragment implements FileAction.FileActionList
                 for (File child : children) {
                     if (visited >= OMNI_SEARCH_MAX_VISITED || results.size() >= OMNI_SEARCH_MAX_RESULTS) break;
                     visited++;
+                    try {
+                        if (!child.getCanonicalFile().toPath().startsWith(mRootDir.getCanonicalFile().toPath())) {
+                            continue;
+                        }
+                    } catch (IOException e) {
+                        continue;
+                    }
                     String name = child.getName();
                     String relPath = node.relPrefix.isEmpty() ? name : node.relPrefix + "/" + name;
 
